@@ -25,3 +25,6 @@ tools/node_modules/
 
 # 报告截图（含个人信息，不入库）
 tools/report_private/
+
+# 演示包（本地打包，含 student.env；exe 单独放在根目录）
+dist/

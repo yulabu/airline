@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -8,11 +9,25 @@
 #include "service/airline_service.h"
 #include "store/store.h"
 
+// 打开本机默认浏览器访问演示页面
+static void open_browser(int port) {
+    const std::string url = "http://localhost:" + std::to_string(port);
+#if defined(_WIN32)
+    const std::string cmd = "start \"\" " + url;
+#elif defined(__APPLE__)
+    const std::string cmd = "open " + url;
+#else
+    const std::string cmd = "xdg-open " + url + " >/dev/null 2>&1 &";
+#endif
+    std::system(cmd.c_str());
+}
+
 int main(int argc, char** argv) {
     int port = 8080;
     std::string web_dir = "web";
     std::string state_path = "state.json";
     std::string student_env = "student.env";
+    bool auto_open = true;
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
@@ -23,6 +38,8 @@ int main(int argc, char** argv) {
             state_path = argv[++i];
         } else if (std::strcmp(argv[i], "--student") == 0 && i + 1 < argc) {
             student_env = argv[++i];
+        } else if (std::strcmp(argv[i], "--no-open") == 0) {
+            auto_open = false;
         }
     }
 
@@ -56,6 +73,9 @@ int main(int argc, char** argv) {
         "[run ] http://localhost:%d   (web: %s)\n",
         stu.class_name.c_str(), stu.student_id.c_str(), stu.name.c_str(), port,
         web_dir.c_str());
+
+    // 演示模式：启动后自动打开默认浏览器（--no-open 可关闭）
+    if (auto_open) open_browser(port);
 
     return airline::api::serve(svc, web_dir, state_path, port, stu.class_name,
                                stu.student_id, stu.name);

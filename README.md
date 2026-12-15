@@ -36,13 +36,27 @@ cmake --build build
 ./build/airline            # 默认 0.0.0.0:8080
 ```
 
-启动后浏览器打开 <http://localhost:8080>。
+启动后会自动打开默认浏览器（`--no-open` 可关闭），也可手动访问 <http://localhost:8080>。
+
+### 一键运行演示（不搭环境）
+
+仓库根目录已附带编译好的 Windows 可执行文件 **`airline.exe`**（MinGW 静态编译，功能与 MSVC 版一致）。在 Windows 上克隆仓库后：
+
+1. 把 `student.env.example` 复制为 `student.env`，填写班级 / 学号 / 姓名；
+2. **双击 `airline.exe`** —— 会自动打开浏览器进入系统。
+
+首次运行如弹出防火墙提示，勾选"专用网络"并允许；运行时的黑色控制台窗口是程序本体，关闭即停止。若需重新演示（清空订单），删除同目录 `state.json` 后重启。
+
+macOS 上已备好 `dist/mac/启动订票系统.command`：双击即启动并打开浏览器（包内已含二进制、`web/` 与 `student.env`）。Windows 完整演示包（含 exe、web、student.env、使用说明）位于 `dist/航空订票系统_Windows演示包.zip`。
+
+> 若学校要求用 VS 2022（MSVC）构建的 exe，按下文[「在 Windows 上运行」](#在-windows-上运行提交环境)重新构建即可，源码完全一致。
 
 | 启动参数 | 默认 | 说明 |
 |---|---|---|
 | `--port` | 8080 | HTTP 端口 |
 | `--web` | `web` | 静态资源目录 |
 | `--state` | `state.json` | 状态文件（不存在时自动灌入内置种子） |
+| `--no-open` | 关闭 | 启动时不自动打开浏览器 |
 
 Windows 环境是提交与答辩的正式环境，完整的安装、构建、双击运行、防火墙、打包步骤见下文[「在 Windows 上运行」](#在-windows-上运行提交环境)。
 
@@ -115,7 +129,7 @@ cmake --build build --config Release
 └── state.json          ← 首次运行自动生成
 ```
 
-控制台会打印启动横幅（班级 / 学号 / 姓名）并保持运行（这个黑窗口就是服务器，别关），浏览器访问 <http://localhost:8080>。
+控制台会打印启动横幅（班级 / 学号 / 姓名）并保持运行（这个黑窗口就是服务器，别关），程序会自动打开浏览器进入 <http://localhost:8080>。
 
 **方式二**：在开发者命令行里运行，方便看日志、传参数：
 
@@ -128,6 +142,7 @@ build\Release\airline.exe --port 8080 --web web
 | `--port` | 8080 | 端口被占用时换一个，如 `--port 9090` |
 | `--web` | `web` | 静态资源目录（相对当前工作目录） |
 | `--state` | `state.json` | 状态文件路径 |
+| `--no-open` | 关闭 | 启动时不自动打开浏览器 |
 
 ### 第 5 步：验证
 
