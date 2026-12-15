@@ -1,120 +1,121 @@
-/* 数据结构课程设计报告生成器
- * 用法: node make_report.cjs  (在 tools/ 目录下)
- * 封面个人信息读取 ../student.env（不入仓库）；输出 ../课程设计报告_*.docx
+/* 《数据结构》课程设计报告生成器（按 2026 新模板）
+ * 用法: node make_report.cjs          → 交付版（SimSun/SimHei/隶书，Windows Word）
+ *       REPORT_FONT_SET=mac node …   → 本机预览版（替换为 macOS 字体）
+ * 封面个人信息读 ../student.env（不入仓库）；截图读 report_private/shots/（不入仓库）
  */
 const {
   Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
   Header, Footer, PageNumber, NumberFormat, AlignmentType, HeadingLevel,
   WidthType, BorderStyle, ShadingType, SectionType, TableOfContents,
+  ImageRun, HeightRule,
 } = require("docx");
 const fs = require("fs");
 const path = require("path");
 
-// ─────────────────────────── 个人信息 ───────────────────────────
+// ─────────────────────────── 个人信息与配置 ───────────────────────────
 function parseEnv(p) {
-  const info = { CLASS: "【班级】", STUDENT_ID: "【学号】", NAME: "【姓名】" };
+  const info = {};
   try {
     for (const raw of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
       const t = raw.trim();
       if (!t || t.startsWith("#")) continue;
       const eq = t.indexOf("=");
       if (eq < 0) continue;
-      const k = t.slice(0, eq).trim();
-      const v = t.slice(eq + 1).trim();
-      if (k in info && v) info[k] = v;
+      info[t.slice(0, eq).trim()] = t.slice(eq + 1).trim();
     }
-  } catch (e) { /* 文件不存在时用占位符 */ }
+  } catch (e) { /* 不存在时走默认值 */ }
   return info;
 }
-const STU = parseEnv(path.join(__dirname, "..", "student.env"));
-const DATE_STR = "2026年11月";
+const ENV = parseEnv(path.join(__dirname, "..", "student.env"));
 
-// ─────────────────────────── 基础常量与助手 ───────────────────────────
+const STU = {
+  class_name: ENV.CLASS || "【班级】",
+  student_id: ENV.STUDENT_ID || "【学号】",
+  name: ENV.NAME || "【姓名】",
+  // 专业缺省由班级名去掉末尾"N班"得到；年级缺省由学号第 3-4 位推得
+  major: ENV.MAJOR || (ENV.CLASS ? ENV.CLASS.replace(/[0-9０-９]+班$/, "") : "【专业】"),
+  grade_class: ENV.GRADE_CLASS || (() => {
+    const m = /^\d{2}(\d{2})/.exec(ENV.STUDENT_ID || "");
+    const grade = m ? `20${m[1]}级` : "";
+    return grade + (ENV.CLASS || "【年级班别】");
+  })(),
+  advisor: ENV.TEACHER || ENV.ADVISOR || "杨劲涛",
+  difficulty: ENV.DIFFICULTY || "【待填】",
+};
+const DATE_STR = "2026 年 11 月 20 日";
+
+// ─────────────────────────── 常量与助手 ───────────────────────────
 const BLACK = "000000";
 const NB = { style: BorderStyle.NONE, size: 0, color: "auto" };
-// 交付目标为 Windows Word（SimSun/SimHei 标准配置）。
-// 本机 LibreOffice 预览时设 REPORT_FONT_SET=mac 换用系统字体，仅用于版面验证。
-const MAC_FONTS = process.env.REPORT_FONT_SET === "mac";
-const FONT_BODY = { ascii: "Times New Roman", eastAsia: MAC_FONTS ? "Songti SC" : "SimSun" };
-const FONT_HEAD = { ascii: "Times New Roman", eastAsia: MAC_FONTS ? "Heiti SC" : "SimHei" };
-const FONT_CODE = { ascii: "Courier New", eastAsia: MAC_FONTS ? "Songti SC" : "SimSun" };
+const MAC = process.env.REPORT_FONT_SET === "mac";
+const F_SONG = { ascii: "Times New Roman", eastAsia: MAC ? "Songti SC" : "SimSun" };
+const F_HEI = { ascii: "Times New Roman", eastAsia: MAC ? "Heiti SC" : "黑体" };
+const F_LI = { ascii: "Times New Roman", eastAsia: MAC ? "Songti SC" : "隶书" };
+const F_CODE = { ascii: "Courier New", eastAsia: MAC ? "Songti SC" : "SimSun" };
+const ASSETS = path.join(__dirname, "assets");
+const SHOTS = path.join(__dirname, "report_private", "shots");
 
-function safeText(v, ph) {
-  if (v === undefined || v === null || v === "" || String(v) === "undefined") {
-    return ph || "【请填写】";
-  }
-  return String(v);
+function pngSize(p) {
+  const b = fs.readFileSync(p);
+  return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
 }
 
-// 标题
 function h1(text) {
   return new Paragraph({
     heading: HeadingLevel.HEADING_1,
-    alignment: AlignmentType.CENTER,
-    spacing: { before: 480, after: 360, line: 360 },
-    children: [new TextRun({ text, bold: true, size: 32, color: BLACK, font: FONT_HEAD })],
+    alignment: AlignmentType.LEFT,
+    spacing: { before: 360, after: 200, line: 360 },
+    children: [new TextRun({ text, bold: true, size: 32, color: BLACK, font: F_HEI })],
   });
 }
 function h2(text) {
   return new Paragraph({
     heading: HeadingLevel.HEADING_2,
-    spacing: { before: 360, after: 240, line: 360 },
-    children: [new TextRun({ text, bold: true, size: 30, color: BLACK, font: FONT_HEAD })],
+    spacing: { before: 260, after: 140, line: 360 },
+    children: [new TextRun({ text, bold: true, size: 30, color: BLACK, font: F_HEI })],
   });
 }
-function h3(text) {
-  return new Paragraph({
-    heading: HeadingLevel.HEADING_3,
-    spacing: { before: 240, after: 120, line: 360 },
-    children: [new TextRun({ text, bold: true, size: 28, color: BLACK, font: FONT_HEAD })],
-  });
-}
-// 正文（首行缩进两字符，两端对齐，1.5 倍行距）
-function body(text, opts = {}) {
+function body(text) {
   return new Paragraph({
     alignment: AlignmentType.JUSTIFIED,
     indent: { firstLine: 480 },
     spacing: { line: 360 },
-    children: [new TextRun({ text, size: 24, color: BLACK, font: FONT_BODY, ...opts })],
+    children: [new TextRun({ text, size: 24, color: BLACK, font: F_SONG })],
   });
 }
-// 无缩进说明行（用于表题等）
-function caption(text, keepNext = true) {
-  return new Paragraph({
-    alignment: AlignmentType.CENTER,
-    keepNext,
-    spacing: { before: 200, after: 120, line: 312 },
-    children: [new TextRun({ text, bold: true, size: 21, color: BLACK, font: FONT_BODY })],
-  });
-}
-// 有序/无序列表段落（悬挂缩进）
 function li(text, mark) {
   return new Paragraph({
     alignment: AlignmentType.JUSTIFIED,
     indent: { left: 720, hanging: 360 },
     spacing: { line: 360 },
     children: [
-      new TextRun({ text: mark + " ", size: 24, color: BLACK, font: FONT_BODY }),
-      new TextRun({ text, size: 24, color: BLACK, font: FONT_BODY }),
+      new TextRun({ text: mark + " ", size: 24, color: BLACK, font: F_SONG }),
+      new TextRun({ text, size: 24, color: BLACK, font: F_SONG }),
     ],
   });
 }
-// 代码/伪码块：等宽 + 浅灰底 + 逐行段落
+function caption(text, keepNext = false) {
+  return new Paragraph({
+    alignment: AlignmentType.CENTER,
+    keepNext,
+    spacing: { before: 100, after: 180, line: 312 },
+    children: [new TextRun({ text, bold: true, size: 21, color: BLACK, font: F_SONG })],
+  });
+}
 function codeBlock(lines) {
   return lines.map((line, i) => new Paragraph({
     alignment: AlignmentType.LEFT,
     shading: { type: ShadingType.CLEAR, fill: "F5F7FA" },
-    indent: { left: 240 },
-    spacing: { line: 264, before: i === 0 ? 120 : 0, after: i === lines.length - 1 ? 160 : 0 },
-    children: [new TextRun({ text: line.length ? line : " ", size: 18, color: BLACK, font: FONT_CODE })],
+    indent: { left: 200 },
+    spacing: { line: 252, before: i === 0 ? 80 : 0, after: i === lines.length - 1 ? 120 : 0 },
+    children: [new TextRun({ text: line.length ? line : " ", size: 17, color: BLACK, font: F_CODE })],
   }));
 }
-// 三线表
 function table3(headers, rows, widths) {
   const mkCell = (text, isHead, w) => new TableCell({
     width: w ? { size: w, type: WidthType.PERCENTAGE } : undefined,
     shading: isHead ? { type: ShadingType.CLEAR, fill: "F1F5F9" } : undefined,
-    margins: { top: 60, bottom: 60, left: 120, right: 120 },
+    margins: { top: 50, bottom: 50, left: 110, right: 110 },
     borders: {
       top: isHead ? { style: BorderStyle.SINGLE, size: 6, color: BLACK } : NB,
       bottom: { style: BorderStyle.SINGLE, size: 4, color: BLACK },
@@ -122,8 +123,8 @@ function table3(headers, rows, widths) {
     },
     children: [new Paragraph({
       alignment: AlignmentType.LEFT,
-      spacing: { line: 276 },
-      children: [new TextRun({ text, bold: !!isHead, size: 21, color: BLACK, font: FONT_BODY })],
+      spacing: { line: 264 },
+      children: [new TextRun({ text, bold: !!isHead, size: 20, color: BLACK, font: F_SONG })],
     })],
   });
   return new Table({
@@ -140,58 +141,101 @@ function table3(headers, rows, widths) {
     ],
   });
 }
-
-// ─────────────────────────── 封面 ───────────────────────────
-function buildCover() {
-  const infoRows = [
-    ["学　　院", "计算机学院"],
-    ["课程名称", "数据结构"],
-    ["班　　级", safeText(STU.CLASS)],
-    ["学　　号", safeText(STU.STUDENT_ID)],
-    ["姓　　名", safeText(STU.NAME)],
-    ["指导教师", "【指导教师】"],
-    ["完成日期", DATE_STR],
-  ];
-  const infoTable = new Table({
-    width: { size: 62, type: WidthType.PERCENTAGE },
+function imgPara(file, widthPx) {
+  const { w, h } = pngSize(file);
+  const heightPx = Math.round((widthPx * h) / w);
+  return new Paragraph({
     alignment: AlignmentType.CENTER,
-    borders: { top: NB, bottom: NB, left: NB, right: NB, insideHorizontal: NB, insideVertical: NB },
-    rows: infoRows.map(([label, value]) => new TableRow({
-      cantSplit: true,
-      children: [
-        new TableCell({
-          width: { size: 34, type: WidthType.PERCENTAGE },
-          borders: { bottom: { style: BorderStyle.SINGLE, size: 4, color: BLACK }, top: NB, left: NB, right: NB },
-          margins: { top: 60, bottom: 60, left: 120, right: 120 },
-          children: [new Paragraph({
-            alignment: AlignmentType.RIGHT,
-            spacing: { line: Math.ceil(14 * 23), lineRule: "atLeast" },
-            children: [new TextRun({ text: label + "：", size: 28, color: BLACK, font: FONT_HEAD })],
-          })],
-        }),
-        new TableCell({
-          borders: { bottom: { style: BorderStyle.SINGLE, size: 4, color: BLACK }, top: NB, left: NB, right: NB },
-          margins: { top: 60, bottom: 60, left: 120, right: 120 },
-          children: [new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { line: Math.ceil(14 * 23), lineRule: "atLeast" },
-            children: [new TextRun({ text: value, size: 28, color: BLACK, font: FONT_BODY })],
-          })],
-        }),
-      ],
-    })),
+    spacing: { before: 80, after: 0, line: heightPx + 60, lineRule: "atLeast" },
+    children: [new ImageRun({
+      data: fs.readFileSync(file),
+      transformation: { width: widthPx, height: heightPx },
+      type: "png",
+    })],
+  });
+}
+
+// ─────────────────────────── 封面（按学校模板） ───────────────────────────
+function buildCover() {
+  const logo = fs.readFileSync(path.join(ASSETS, "tpl_image1.jpeg"));
+  const school = fs.readFileSync(path.join(ASSETS, "tpl_image2.jpeg"));
+
+  const field = (label, value) => new Paragraph({
+    spacing: { line: 360 },
+    indent: { firstLine: 2160 },
+    children: [
+      new TextRun({ text: label + " ", bold: true, size: 32, color: BLACK, font: F_HEI }),
+      new TextRun({ text: "  " + value + "  ", bold: true, size: 32, color: BLACK, font: F_HEI, underline: { type: "single" } }),
+    ],
+  });
+
+  const headers = ["答辩", "程序运行", "报告撰写", "完成程度", "难度系数", "总成绩"];
+  const widths = [1207, 1440, 1520, 1493, 1654, 1497];
+  const border = { style: BorderStyle.SINGLE, size: 4, color: BLACK };
+  const cellBorders = { top: border, bottom: border, left: border, right: border };
+  const mkCell = (text, w) => new TableCell({
+    width: { size: w, type: WidthType.DXA },
+    borders: cellBorders,
+    margins: { top: 40, bottom: 40, left: 60, right: 60 },
+    children: [new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { line: 400, lineRule: "exact" },
+      children: [new TextRun({ text, size: 28, color: BLACK, font: F_LI })],
+    })],
+  });
+
+  const scoreTable = new Table({
+    width: { size: 8811, type: WidthType.DXA },
+    alignment: AlignmentType.CENTER,
+    borders: {
+      top: border, bottom: border, left: border, right: border,
+      insideHorizontal: border, insideVertical: border,
+    },
+    rows: [
+      new TableRow({
+        height: { value: 567, rule: HeightRule.ATLEAST },
+        cantSplit: true,
+        children: headers.map((t, i) => mkCell(t, widths[i])),
+      }),
+      new TableRow({
+        height: { value: 650, rule: HeightRule.ATLEAST },
+        cantSplit: true,
+        children: headers.map((_, i) => mkCell(i === 4 ? STU.difficulty : "", widths[i])),
+      }),
+    ],
   });
 
   return [
-    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1400, after: 300, line: Math.ceil(22 * 23), lineRule: "atLeast" },
-      children: [new TextRun({ text: "广东工业大学", size: 44, bold: true, color: BLACK, font: FONT_HEAD })] }),
-    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 900, line: Math.ceil(18 * 23), lineRule: "atLeast" },
-      children: [new TextRun({ text: "《数据结构》课程设计报告", size: 36, color: BLACK, font: FONT_HEAD })] }),
-    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 160, line: Math.ceil(20 * 23), lineRule: "atLeast" },
-      children: [new TextRun({ text: "航空客运订票系统", size: 40, bold: true, color: BLACK, font: FONT_HEAD })] }),
-    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1100, line: Math.ceil(14 * 23), lineRule: "atLeast" },
-      children: [new TextRun({ text: "—— 线性表 · 队列 · 哈希索引 的综合应用 ——", size: 24, color: "333333", font: FONT_BODY })] }),
-    infoTable,
+    new Paragraph({
+      alignment: AlignmentType.LEFT,
+      spacing: { before: 0, after: 0, line: 300 },
+      children: [new ImageRun({ data: logo, transformation: { width: 84, height: 85 }, type: "jpg" })],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 40, after: 0, line: 260 },
+      children: [new ImageRun({ data: school, transformation: { width: 398, height: 112 }, type: "jpg" })],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 420, after: 760 },
+      children: [new TextRun({ text: "《数据结构》课程设计", bold: true, size: 52, color: BLACK, font: F_HEI })],
+    }),
+    field("题　　目", "航空客运订票系统"),
+    field("学　　院", "计算机学院"),
+    field("专　　业", STU.major),
+    field("年级班别", STU.grade_class),
+    field("学　　号", STU.student_id),
+    field("学生姓名", STU.name),
+    field("指导教师", STU.advisor),
+    new Paragraph({ spacing: { after: 360 }, children: [] }),
+    scoreTable,
+    new Paragraph({ spacing: { after: 520 }, children: [] }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { line: 360 },
+      children: [new TextRun({ text: DATE_STR, bold: true, size: 32, color: BLACK, font: F_HEI })],
+    }),
   ];
 }
 
@@ -200,497 +244,458 @@ function buildToc() {
   return [
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 480, after: 360 },
-      children: [new TextRun({ text: "目　　录", bold: true, size: 32, color: BLACK, font: FONT_HEAD })],
+      spacing: { before: 360, after: 300 },
+      children: [new TextRun({ text: "目　　录", bold: true, size: 32, color: BLACK, font: F_HEI })],
     }),
     new TableOfContents("目录", { hyperlink: true, headingStyleRange: "1-3" }),
     new Paragraph({
       spacing: { before: 200 },
       children: [new TextRun({
         text: "注：本目录由域代码生成。若编辑后页码变化，请在目录上点击右键并选择\u201c更新域\u201d以刷新页码。",
-        italics: true, size: 18, color: "888888", font: FONT_BODY,
+        italics: true, size: 18, color: "888888", font: F_SONG,
       })],
     }),
   ];
 }
 
-// ─────────────────────────── 第一章 需求分析 ───────────────────────────
-function ch1() {
+// ─────────────────────────── 一、课程设计任务要求 ───────────────────────────
+function sec1() {
   return [
-    h1("第一章　需求分析"),
-    h2("1.1　设计任务"),
-    body("航空客运订票的业务活动包括查询航线、客票预订和办理退票等。本课程设计要求设计并实现一个航空客运订票系统：每条航线包含起点站名、终点站名、航班号、飞机号、飞行周日、乘员定额、分舱位（头等舱、商务舱、经济舱）的余票量与价格、已订票客户名单及等候替补客户名单；程序启动时须已建立不少于 15 条航线；系统分为乘客与管理员两类角色，分别提供查询、订票、退票与航线管理、记录查看等功能。"),
-    body("在完成基本要求之外，本设计还实现了题目给出的全部三项扩展要求：订票不满足时推荐同目的地其他航线；允许舱位级机票超卖并设立模拟登机环节进行超卖调整；图形化显示飞机座位图并支持订票时选座。"),
-    h2("1.2　功能需求"),
-    caption("表 1-1　功能需求一览"),
-    table3(
-      ["角色", "编号", "功能", "说明"],
-      [
-        ["乘客", "①", "查询航线", "按起点站名或终点站名检索，输出航班号、飞机号、飞行周日、最近一班日期及分舱位余票"],
-        ["乘客", "②", "承办订票", "按航班号与订票数额查询票额；有余票则出票并输出座位号；满员或余票不足时重新询问，可登记排队候补"],
-        ["乘客", "③", "承办退票", "按日期、航班及身份证定位订单办理退票，随后扫描候补队列，按\u201c所退票额能满足者优先\u201d依次撮合"],
-        ["管理员", "①", "新建航线", "录入航线与各舱位配置，进行合法性与唯一性校验"],
-        ["管理员", "②", "修改航线", "修改时校验数据合法性：某舱位新定额不得低于该舱位已售最大值"],
-        ["管理员", "③", "查看订票记录", "按航班号、日期、身份证过滤查看并打印全部订票记录"],
-        ["扩展", "一", "航线推荐", "订票要求不能满足时，推荐到达同一目的地、近期有票的其他航线"],
-        ["扩展", "二", "超卖与登机调整", "允许舱位级超卖；模拟登机时经济舱超卖旅客调整至商务舱、商务舱超卖旅客调整至头等舱，仍无法安置的按\u201c最后订票先退\u201d强制退票，打印调整与退票名单"],
-        ["扩展", "三", "座位图与选座", "图形化显示飞机舱位与座位占用情况，订票时可选座也可不选"],
-      ],
-      [10, 8, 16, 66],
-    ),
-    h2("1.3　输入形式与取值范围"),
-    caption("表 1-2　输入约定"),
-    table3(
-      ["输入项", "形式", "取值范围 / 约束"],
-      [
-        ["航班号", "字符串", "大写字母与数字，长度 1~7，全局唯一"],
-        ["日期", "YYYY-MM-DD", "合法公历日期；订票可缺省，缺省取最近一班"],
-        ["身份证号", "字符串", "固定 18 位，前 17 位为数字，末位可为数字或 X"],
-        ["舱位", "枚举", "0 头等舱 / 1 商务舱 / 2 经济舱"],
-        ["订票张数", "整数", "1~6；退票张数 0 表示整单全退"],
-        ["座位号", "排号+字母", "如 12A；字母须属于该舱位布局（A~F）"],
-        ["飞行周日", "7 位掩码", "bit0~bit6 依次表示周一至周日，至少一位"],
-        ["舱位配置", "三组数值", "各舱位定额之和等于乘员定额，定额不超过该舱位物理座位数"],
-      ],
-      [18, 20, 62],
-    ),
-    h2("1.4　输出形式"),
-    body("系统采用 B/S 形式的本地交互界面：后端以 JSON 返回结构化数据，前端渲染为表格与座位图。主要输出包括：航线查询卡片（含分舱位余票与票价表）、订票结果（订单号与座位号列表，超卖待定订单有明确标记）、候补登记位次、退票结果及被撮合候补者名单、管理员订票记录表、登机调整报告（升舱名单、强制退票名单、各舱位登机数与物理座位数对照）。所有操作结果同时写入运行日志文件。"),
-    h2("1.5　文档留白处的自定义规则"),
-    body("指导书对部分业务细节未作规定。为保证实现的一致性并在答辩中可解释，本设计显式约定以下规则："),
-    li("库存按\u201c航班 × 日期\u201d建模。依据是指导书\u201c某航线某天已经售出 40 张\u201d\u201c根据日期、航班退票\u201d两处表述：余票、订单、候补均挂在航班实例上，航线只存静态信息。", "1."),
-    li("余票与可售余量分离。对外展示余票 = max(0, 定额 − 已售)，不为负；订票判定用可售余量 = 定额 + 超卖上限 − 已售。", "2."),
-    li("超卖按舱位独立设定阈值。若按总票数超卖，登机时所有舱位皆满，升舱无从谈起；只有局部超卖才能通过升舱消化，这正是扩展二能够成立的前提。", "3."),
-    li("超卖订单没有实体座位号。座位是有限物理资源，超卖部分标记\u201c待定\u201d，登机时通过升舱或强制退票消化。", "4."),
-    li("候补按舱位分队列；撮合策略为\u201c首个能满足者优先\u201d而非严格 FIFO，依据指导书\u201c若所退票额能满足该客户的要求……否则依次询问其他\u201d。", "5."),
-    li("订单粒度为一证一航班一单，重复订票直接拒绝。", "6."),
-    li("退票支持部分退（按\u201c所退票额\u201d的数量语义），当次释放的票额在当次调用内完成撮合。", "7."),
-    li("登机完成后航班锁定，不能再订票、退票或候补。", "8."),
-    li("有已售票的航线禁止更换机型（物理座位布局会变）；修改定额不得低于该舱位所有班次已售最大值。", "9."),
-    li("订单保存下单时的票价快照，管理员改价不影响历史订单。", "10."),
+    h1("一、课程设计任务要求"),
+    body("本课程设计题目为\u201c航空客运订票系统\u201d。航空客运订票的业务活动包括查询航线、客票预订和办理退票等，要求设计并实现一套完整的订票系统，具体任务要求如下。"),
+    li("每条航线所涉及的信息有：起点站名、终点站名、航班号、飞机号、飞行周日（星期几）、乘员定额、余票量和价格（分头等舱、商务舱、经济舱），以及已订票的客户名单（姓名、身份证号、订票量、舱位等）和等候替补的客户名单（姓名、身份证号、所需票量）；", "1."),
+    li("在程序一开始运行时，至少已建立好 15 条航线；", "2."),
+    li("乘客角色功能：①查询航线——根据旅客提出的起点站名或终点站名，输出航班号、飞机号、星期几飞行、最近一天航班的日期和分舱位余票额；②承办订票业务——根据客户提出的航班号、订票数额查询票额情况，尚有余票则办理订票手续并输出座位号，若满员或余票额不足则重新询问客户要求，若需要可登记排队候补；③承办退票业务——根据客户提供的日期、航班办理退票手续，然后查询该航班是否有人排队候补，先询问队首客户，若所退票额能满足该客户要求则为其办理订票，否则依次询问其他候补客户；", "3."),
+    li("管理员角色功能：①新建航线；②修改航线（注意数据合法性：例如某航线某天已售出 40 张票，则经济舱的定额不得修改为小于 40）；③查看并打印所有订票记录。", "4."),
+    body("扩展要求："),
+    li("当客户订票要求不能满足时，系统可向客户推荐到达同一目的地的其他航线情况；", "(1)"),
+    li("允许出现机票超卖行为，超卖阈值自行设定；设立模拟登机环节，当客户登机数量大于实际座位数时，经济舱超卖客户调整至商务舱、商务舱超卖客户调整至头等舱；若仍不能满足所有人登机，则强行将部分客户退票，退票原则为\u201c最后订票的客户最先被退票\u201d，并打印被调整的客户名单与被强行退票的客户名单；", "(2)"),
+    li("图形化显示一架飞机，可视化呈现当前订票情况（为便于演示可设置较小的余票量），允许用户在订票的同时选择座位（也可不选座位）。", "(3)"),
+    body("其他要求：采用类 C / C++ 语言实现，编程环境为 VS 2022 等；程序运行界面突出显示设计者的班级、学号和姓名；提交课程设计报告、源程序及可执行程序。"),
   ];
 }
 
-// ─────────────────────────── 第二章 概要设计 ───────────────────────────
-function ch2() {
+// ─────────────────────────── 二、已完成的项目及完成程度 ───────────────────────────
+function sec2() {
   return [
-    h1("第二章　概要设计"),
-    h2("2.1　总体结构"),
-    body("系统采用分层架构，依赖严格自上而下，任何一层不得反向或跨层依赖。核心算法与数据结构编译为独立的静态库 airline_core，不依赖任何第三方库；HTTP 与 JSON 编解码位于外层适配模块，属于可替换的\u201c壳\u201d。这一约束既符合课程对\u201c数据结构自行实现\u201d的要求，也使核心层可以脱离界面单独测试。"),
-    caption("图 2-1　系统分层结构"),
-    ...codeBlock([
-      "web/       HTML + CSS + JS 静态页面（零构建）",
-      " │ HTTP + JSON",
-      " ▼",
-      "api/       路由注册 · 参数格式校验 · JSON 编解码",
-      " ▼",
-      "service/   用例编排 · 校验段 → 变更段 · 全局互斥锁",
-      " ▼",
-      "repo/      状态聚合 · 两级哈希索引 · 惰性航班实例 · 序号生成",
-      " ▼",
-      "domain/    实体 · 不变量 · 纯策略函数（座位分配/撮合/登机调整）",
-      " ▼",
-      "ds/        SeqList · LinkQueue · HashIndex（全部自研）",
-      " ▼",
-      "base/      Status 错误码 · Date 公历日期 · Result<T>",
-    ]),
-    h2("2.2　数据结构选择"),
-    body("按\u201c以数据结构为中心\u201d的原则划分模块，三个课程要求的核心结构全部自行实现："),
-    caption("表 2-1　核心数据结构及其用途"),
+    h1("二、已完成的项目及完成程度"),
+    body("本项目已完成题目全部基本要求与三项扩展要求。系统采用 C++17 按分层架构实现：顺序表、链队列、哈希索引等课程要求的数据结构全部自行实现，核心算法库不依赖任何第三方库；HTTP 与 JSON 仅在外层承担传输与序列化，可整体替换。交互界面为本地 Web 页面（零构建静态前端），Windows 与 macOS 均可构建运行，Windows 下双击可执行文件即可启动。"),
+    body("功能完成情况见下表。程序运行界面（页头与启动横幅）已通过配置文件显示设计者的班级、学号与姓名。"),
+    caption("表 2-1　任务完成情况", true),
     table3(
-      ["结构", "实现要点", "用途", "选择理由"],
+      ["序号", "任务项", "完成情况", "实现说明"],
       [
-        ["顺序表 SeqList", "连续存储，倍增扩容，支持按位插入删除", "航线表、订单表", "查询远多于中间插入，随机访问 O(1)；存储紧凑利于遍历展示"],
-        ["链队列 LinkQueue", "带头尾指针的单链表，附 remove_at 按位删除", "候补队列（每舱位一条）", "队首出队 O(1)、长度不定；remove_at 支持撮合时\u201c跳过队首\u201d"],
-        ["哈希索引 HashIndex", "FNV-1a 散列 + 拉链法，装填因子 3/4 自动扩容", "航班号→航线、(航班号,日期)→航班实例 两级索引", "定位 O(1)；存数组下标而非指针，避免顺序表扩容后指针失效"],
-        ["座位占用位图", "unsigned char 三维数组 [舱位][排][字母]", "实体座位占用", "布局固定，直接寻址，置位/判位 O(1)"],
+        ["1", "航线数据模型与初始化", "已完成", "内置 18 条种子航线（≥15），覆盖 4 种机型、每日/隔日班次、同目的地多航线"],
+        ["2", "查询航线", "已完成", "按起点或终点（可叠加星期过滤）检索，输出航班号、机型、飞行日、最近班次日期、分舱余票"],
+        ["3", "承办订票", "已完成", "校验通过后分配座位号；支持指定座位/自动分配；余票不足返回 NO_SEAT 并给出候补与推荐入口"],
+        ["4", "承办退票", "已完成", "支持整单退与按张部分退；退票后按舱位撮合候补（首个能满足者优先，不足者跳过）"],
+        ["5", "管理员新建/修改航线", "已完成", "航班号唯一性、舱位定额 ≤ 物理座位、新定额 ≥ 该舱位已售最大值等校验"],
+        ["6", "查看订票记录", "已完成", "按航班号、日期、身份证过滤，显示订单号、舱位、张数、座位、票价、时间与状态"],
+        ["7", "扩展一：航线推荐", "已完成", "订票失败后推荐未来三天内有票的同目的地其他航线"],
+        ["8", "扩展二：超卖与登机调整", "已完成", "舱位级超卖阈值；登机时经济→商务→头等升舱，仍无座者按最后订票先退强制退票并输出报告"],
+        ["9", "扩展三：座位图与选座", "已完成", "图形化座位图（3-3 布局、走道、已售/可选/已选三色），支持选座或不选"],
       ],
-      [16, 28, 24, 32],
+      [6, 22, 12, 60],
     ),
-    h2("2.3　核心数据类型定义"),
-    body("系统围绕五个实体组织数据，其关系为：航线 Route 1 : N 航班实例 FlightInstance，航班实例 1 : N 订单 Order 与候补 WaitEntry。关键字段如下："),
-    caption("表 2-2　核心实体字段"),
+    body("系统内部按\u201cbase（错误码与日期）→ ds（自研数据结构）→ domain（实体与纯策略）→ repo（状态聚合与索引）→ service（用例编排）→ api（HTTP 适配）→ web（页面）\u201d分层，依赖严格自上而下。状态通过 state.json 原子落盘，重启后可完整恢复；核心层与用例层共 1432 项断言测试全部通过。"),
+  ];
+}
+
+// ─────────────────────────── 三、理论依据 ───────────────────────────
+function sec3() {
+  return [
+    h1("三、理论依据"),
+    body("系统围绕线性表、队列、散列查找、位图与排序等基础数据结构展开。以下分别说明所用数据结构、实现要点及在本系统中的具体应用举例。"),
+    h2("1. 顺序表（SeqList）"),
+    body("顺序表是线性表的顺序存储结构：元素在连续存储空间中按逻辑顺序依次存放，按位访问 O(1)。本系统自行实现模板类 SeqList，采用倍增扩容策略（初始容量 8，满时容量翻倍），提供尾部追加 push_back、按位插入 insert_at、按位删除 remove_at 与查找 find_index 等基本操作，并支持拷贝与移动语义。"),
+    body("应用举例：①航线表——系统全部航线按录入顺序存放于顺序表，查询时顺序扫描并组装视图；航线增删极少而查询频繁，适合顺序存储。②航班实例的订单表——订单按订票先后追加在顺序表尾部，订票序号天然有序，遍历展示与按身份证查重直观高效。"),
+    body("复杂度：按下标访问 O(1)；尾部追加均摊 O(1)（扩容时搬移 O(n)，均摊后为常数）；中间插入与删除需搬移元素，O(n)。"),
+    h2("2. 链队列（LinkQueue）"),
+    body("队列是限定只能在队尾入队、队首出队的线性结构，具有先进先出特性。本系统自行实现链队列（单链表加头尾指针），提供 enqueue、dequeue、front、size 等基本操作，并额外提供只读遍历 for_each 与按位删除 remove_at。"),
+    body("应用举例：候补队列。每个航班实例按舱位各设一条链队列（头等舱、商务舱、经济舱各一条），登记候补时入队尾，登记位次即队列长度。退票撮合并非严格先进先出：依据题目\u201c若所退票额能满足该客户的要求则办理，否则依次询问其他候补客户\u201d，从队首起扫描，跳过所需票量大于本次退票量的登记，取走第一个满足者；remove_at 正是为\u201c跳过队首取第 k 个\u201d而设。"),
+    body("复杂度：入队、出队、取队首均为 O(1)；按位删除需从头遍历 k 步，O(k)。候补撮合整体 O(k)。"),
+    h2("3. 哈希索引（HashIndex）"),
+    body("散列查找通过哈希函数把关键字直接映射到桶下标，冲突时以拉链法在同桶链表中顺序比较，装填因子受控时平均查找 O(1)。本系统自行实现模板类 HashIndex：字符串键采用 FNV-1a 散列，整数键采用乘法散列；每个桶挂接单链表，装填因子超过 3/4 时桶数组翻倍并重散列；键类型可为复合键 (航班号, 日期)。"),
+    body("应用举例：系统维护两级索引——\u201c航班号 → 航线\u201d与\u201c(航班号, 日期) → 航班实例\u201d。索引中保存的是顺序表下标而非对象指针：顺序表扩容搬移数据后指针会失效，下标不受影响。按航班号定位航线、按航班号加日期定位班次均为 O(1) 均摊。"),
+    h2("4. 座位占用位图"),
+    body("座位布局由机型决定（如 B737-800：头等舱 1~2 排 A C D F、商务舱 3~6 排 A C D F、经济舱 7~32 排 A~F，共 180 座）。每个航班实例以三维数组 unsigned char occupied[舱位][排][字母] 标记实体座位是否占用，判定、置位、清位均为直接寻址 O(1)。位图不随状态文件保存：加载时按\u201c占用位 = 持票订单座位号并集\u201d的不变量由订单重建。"),
+    h2("5. 排序（插入排序）"),
+    body("登机调整前需把各舱位\u201c超卖待定\u201d的订单按订票序号倒序排列，使\u201c最后订票者\u201d排在候选序列最前，从而支持\u201c最后订票先退票\u201d。由于订单本身按订票序号追加，序列接近有序，采用插入排序在近有序情形下为 O(n)；该排序同时也是\u201c最后订票优先\u201d规则的唯一依据。"),
+    h2("6. 数据结构选型与复杂度汇总"),
+    caption("表 3-1　数据结构选型与复杂度", true),
     table3(
-      ["实体", "关键字段", "说明"],
+      ["数据结构", "应用位置", "选型理由", "关键复杂度"],
       [
-        ["Route 航线", "flightNo, from, to, aircraft, weekdays, cabins[3]", "静态信息；cabins 含定额、超卖上限、票价"],
-        ["FlightInstance 航班实例", "flightNo, date, sold[3], occupied 位图, orders, waitLists[3], phase", "库存与业务数据主体；首次访问时惰性创建"],
-        ["Order 订单", "orderId, name, idCard, cabin, qty, refunded, seats[], seatPending, priceAtBooking, bookSeq, status", "seatPending 标记超卖待定；bookSeq 为强制退票依据"],
-        ["WaitEntry 候补", "name, idCard, cabin, qty, joinSeq, joinTime", "joinSeq 决定同舱位队列次序"],
-        ["CabinConfig 舱位", "quota, overbookMax, price", "quota 之和等于乘员定额"],
+        ["顺序表 SeqList", "航线表、订单表", "随机访问 O(1)、存储紧凑；查询多、中间增删少", "访问 O(1)，插入/删除 O(n)"],
+        ["链队列 LinkQueue", "候补队列（每舱位一条）", "队首出队 O(1)、长度不定；remove_at 支持跳过队首撮合", "入队/出队 O(1)，按位删 O(k)"],
+        ["哈希索引 HashIndex", "航班号→航线、(航班号,日期)→实例", "把线性查找降为平均 O(1)；存下标避免扩容指针失效", "查找 O(1) 均摊"],
+        ["座位占用位图", "实体座位占用", "布局定长，直接寻址，置位/判位 O(1)", "O(1)"],
+        ["插入排序", "登机候选排序", "订单近有序，线性完成；确定性保证\u201c最后订票优先\u201d", "近 O(n)"],
       ],
-      [20, 42, 38],
+      [16, 24, 34, 26],
     ),
-    h2("2.4　主程序流程"),
-    caption("图 2-2　主程序流程"),
-    ...codeBlock([
-      "启动 main",
-      " ├─ 解析命令行参数（--port / --web / --state / --student）",
-      " ├─ state 文件存在？ ── 是 → 反序列化恢复全部状态",
-      " │                    └ 否 → 灌入内置种子（18 条航线）并落盘",
-      " ├─ 读取 student.env（班级/学号/姓名，用于界面展示）",
-      " ├─ 打印启动横幅（突出显示设计者信息）",
-      " └─ 注册 HTTP 路由 → 监听 0.0.0.0:port → 循环处理请求",
-      "      每个请求：解析 → 格式校验 → 调 service 用例 → 编码响应",
-      "      变更类用例成功后 → 原子落盘（写临时文件再 rename）",
-    ]),
-    h2("2.5　模块调用关系"),
-    body("一次订票请求自上而下穿越各层，每层只做一类事情：api 层只翻译（HTTP/JSON ↔ 命令对象），service 层只决策（校验与变更的编排），domain 层只计算（给定输入输出结论的纯函数），repo 层只存取。以订票为例的调用链为：routes_passenger → BookingService.book → Repository.get_or_create_instance → domain::avail_sellable → domain::seat_alloc → Repository.add_order → store::flush。"),
-    h2("2.6　订单状态机"),
-    caption("图 2-3　订单状态机"),
-    ...codeBlock([
-      "订票成功",
-      "  ▼",
-      "ACTIVE（有效）──┬── 部分退票 ──▶ PARTIAL_REFUND ── 退完 ──▶ REFUNDED",
-      "               ├── 整单退票 ──▶ REFUNDED",
-      "               ├── 登机 · 超卖待定 · 升舱成功 ──▶ UPGRADED（升舱后登机）",
-      "               └── 登机 · 超卖待定 · 无座可调 ──▶ FORCE_REFUNDED（强制退票）",
-      "",
-      "  有座订单随航班登机自然完成，航班进入锁定态后订单保持有效；",
-      "  锁定航班（FLIGHT_LOCKED）拒绝一切再变更。",
-    ]),
-    body("航班实例另有独立的售票中 / 已登机两阶段状态；进入已登机后，该实例的一切变更请求均被拒绝。"),
   ];
 }
 
-// ─────────────────────────── 第三章 详细设计 ───────────────────────────
-function ch3() {
+// ─────────────────────────── 四、主要算法流程图 ───────────────────────────
+function sec4() {
   return [
-    h1("第三章　详细设计"),
-    body("本章给出各核心操作的伪码算法。伪码采用类 C 风格，参数以 & 表示引用，与教材书写规范一致，详细程度达到可直接译写为高级语言程序。"),
-    h2("3.1　余票计算"),
-    body("余票与可售余量是两个语义不同的派生量，必须分开计算："),
-    ...codeBlock([
-      "int AvailDisplay(Route &R, FlightInstance &FI, int c) {",
-      "    /* 对外展示的余票：不允许出现负数 */",
-      "    return Max(0, R.cabins[c].quota - FI.sold[c]);",
-      "}",
-      "int AvailSellable(Route &R, FlightInstance &FI, int c) {",
-      "    /* 可售余量：含超卖额度，订票判定专用 */",
-      "    return Max(0, R.cabins[c].quota + R.cabins[c].overbookMax",
-      "               - FI.sold[c]);",
-      "}",
-    ]),
-    h2("3.2　座位分配"),
-    body("座位分配支持两种模式：留空则自该舱位首位起顺次分配；指定座位则从指定位置起环形分配。核心约束是\u201c全有或全无\u201d——可用实体座位不足 qty 时整单置 assigned = 0，由调用方标记超卖待定，避免出现半张订单有座、半张无座的中间态："),
-    ...codeBlock([
-      "Status SeatAlloc(SeatLayout L, FlightInstance FI, int c,",
-      "                 int qty, char pref[], char out[][4], int &assigned) {",
-      "    if (qty < 1 || qty > MAXSEATS_PER_ORDER) return ERROR;",
-      "    start = 舱位 c 的首排首座;",
-      "    if (pref 非空) {                    /* 指定座位 */",
-      "        if (!SeatParse(pref, &row, &letter))    return ERROR;",
-      "        if (SeatCabinOf(L, row, letter) != c)   return CABINMISMATCH;",
-      "        if (!FI.IsFree(c, row, letter))         return SEATTAKEN;",
-      "        start = (row, letter);",
-      "    }",
-      "    if (CountFree(L, FI, c) < qty) {    /* 全有或全无 */",
-      "        assigned = 0;  return OK;       /* 整单转超卖待定 */",
-      "    }",
-      "    assigned = 0;",
-      "    for (k = 0; k < 总座位数 && assigned < qty; ++k) {",
-      "        (row, letter) = 自 start 环形推进的下一座位;",
-      "        if (!FI.IsFree(c, row, letter)) continue;",
-      "        SeatMake(row, letter, out[assigned]);  ++assigned;",
-      "    }",
-      "    return OK;",
-      "}",
-    ]),
-    h2("3.3　候补撮合"),
-    body("候补撮合不是严格 FIFO，而是\u201c首个能满足者优先\u201d：退 n 张票时，从队首起依次询问，跳过所需票数大于 n 的登记。该函数是纯函数，只报告首个满足项的位置，删除动作由调用方执行："),
-    ...codeBlock([
-      "bool WaitlistFind(LinkQueue<WaitEntry> &Q, int released,",
-      "                  int &index, WaitEntry &out) {",
-      "    /* released：本次退票释放的票额 */",
-      "    i = 0;",
-      "    for (e in Q 从队首到队尾) {",
-      "        if (e.qty <= released) { index = i; out = e; return TRUE; }",
-      "        ++i;                            /* 票额不够，跳过 */",
-      "    }",
-      "    return FALSE;",
-      "}",
-    ]),
-    h2("3.4　订票用例"),
-    body("所有变更类用例遵循统一的\u201c校验段 → 变更段\u201d两段式：全部可能失败的操作集中在只读的校验段完成，进入变更段后只执行必然成功的内存修改，从而天然保证原子性，无需回滚机制。"),
-    ...codeBlock([
-      "Status AirlineSystem::Book(BookCmd cmd, BookingOut &out) {",
-      "    Lock();                       /* 全局互斥：串行化状态访问 */",
-      "    /* ── 校验段（只读，可失败）────────────────── */",
-      "    if (!LegalNameId(cmd))              return INVALIDARG;",
-      "    R = FindRoute(cmd.flightNo);",
-      "    if (!R)                             return NOTFOUND;",
-      "    d  = cmd.date 非空 ? Parse(cmd.date) : R.NextDate(today);",
-      "    FI = GetOrCreateInstance(cmd.flightNo, d);   /* 惰性创建 */",
-      "    if (FI.phase == LOCKED)             return FLIGHTLOCKED;",
-      "    if (FindOrderByIdCard(FI, cmd.idCard)) return DUPLICATEORDER;",
-      "    if (AvailSellable(*R, FI, cmd.cabin) < cmd.qty) {",
-      "        out.remaining = AvailSellable(...);   /* 附上下文 */",
-      "        return NOSEAT;                        /* 前端转候补/推荐 */",
-      "    }",
-      "    st = SeatAlloc(L, FI, cmd.cabin, cmd.qty, cmd.seat, seats, &n);",
-      "    if (st != OK) return st;",
-      "    /* ── 变更段（必然成功）────────────────────── */",
-      "    o = { 订单号=NextOrderSeq(), 票价快照=R.cabins[c].price,",
-      "          bookSeq=序号, seatPending=(n==0) };",
-      "    for (k = 0; k < n; ++k) FI.SetOccupied(c, seats[k], TRUE);",
-      "    FI.orders.PushBack(o);    FI.sold[c] += cmd.qty;",
-      "    Flush();                  /* 原子落盘：tmp + rename */",
-      "    return OK;",
-      "}",
-    ]),
-    h2("3.5　退票与候补撮合用例"),
-    ...codeBlock([
-      "Status AirlineSystem::Refund(RefundCmd cmd, RefundOut &out) {",
-      "    Lock();",
-      "    FI = FindInstance(cmd.flightNo, cmd.date);",
-      "    if (!FI)                       return ORDERNOTFOUND;",
-      "    if (FI.phase == LOCKED)        return FLIGHTLOCKED;",
-      "    idx = FindOrderIndex(FI, cmd.idCard);",
-      "    if (idx < 0)                   return ORDERNOTFOUND;",
-      "    o = FI.orders[idx];",
-      "    n = (cmd.qty <= 0 || cmd.qty >= o.qty) ? o.qty : cmd.qty;",
-      "    /* ── 变更：从座位表尾部释放 n 张 ── */",
-      "    for (k = 0; k < n; ++k) FreeSeat(o.seats[--o.seatCount]);",
-      "    o.qty -= n;  o.status = (o.qty == 0 ? REFUNDED : PARTIALREFUND);",
-      "    FI.sold[o.cabin] -= n;",
-      "    /* ── 撮合前清理失效登记：持票者 / 同证重复登记 ── */",
-      "    PurgeStale(FI, FI.waitLists[o.cabin]);",
-      "    /* ── 同舱位候补撮合：首个能满足者优先 ── */",
-      "    remaining = n;",
-      "    while (remaining > 0) {",
-      "        if (!WaitlistFind(queue, remaining, &widx, &e)) break;",
-      "        QueueRemoveAt(queue, widx, &e);",
-      "        SeatAlloc(L, FI, e.cabin, e.qty, \"\", ws, &wassigned);",
-      "        w = 建订单(e, 票价快照, NextOrderSeq());",
-      "        FI.orders.PushBack(w);  FI.sold[e.cabin] += e.qty;",
-      "        out.promoted += w;      remaining -= e.qty;",
-      "    }",
-      "    Flush();",
-      "    return OK;",
-      "}",
-    ]),
-    h2("3.6　登机调整（超卖消解）"),
-    body("登机调整先生成纯计划、后执行，计划本身不修改任何状态。消解顺序为：先清上方舱位（商务舱超卖者升头等舱，腾出商务舱座位），再接下方舱位（经济舱超卖者升商务舱），两步之后仍无座者按订票序号倒序列入强制退票名单："),
-    ...codeBlock([
-      "Status PlanCheckin(Route &R, FlightInstance &FI, CheckinPlan &plan) {",
-      "    L = SeatLayoutFor(R.aircraft);",
-      "    for c: plan.physical[c] = L.SeatsOf(c);",
-      "    /* 1. 统计各舱位登机人数 */",
-      "    for (o in FI.orders)",
-      "        if (o.HoldsTickets()) plan.boarded[o.cabin] += o.qty;",
-      "    /* 2. 收集无座订单，按订票序号倒序（最后订票者排最前）*/",
-      "    for (o in FI.orders) if (o.seatPending) cand[o.cabin].Add(o);",
-      "    SortDesc(cands);",
-      "    /* 3. 商务舱超卖 → 头等舱有空位则整单升舱 */",
-      "    Upgrade(BIZ, FIRST, boarded[BIZ] - physical[BIZ]);",
-      "    /* 4. 经济舱超卖 → 商务舱空位（已腾出）则整单升舱 */",
-      "    Upgrade(ECO, BIZ, boarded[ECO] - physical[ECO]);",
-      "    /* 5. 仍无座者 → 强制退票名单（最后订票者最先退）*/",
-      "    for c: for (x in cand[c]) if (!x.upgraded) plan.forfeits.Add(x);",
-      "    return OK;",
-      "}",
-      "/* Upgrade(from, to, want)：把 from 舱的待定订单整单转移到 to 舱；",
-      "   目标舱空位装不下整单时跳过该单、尝试张数更小的下一单，",
-      "   空位耗尽即止。座位在计划内的位图副本上分配，成功后统一回写 */",
-    ]),
-    h2("3.7　函数调用关系"),
-    caption("图 3-1　核心调用关系（订票 / 退票 / 登机）"),
-    ...codeBlock([
-      "api 层路由",
-      " ├─ POST /api/orders ────▶ service::Book",
-      " │                          ├─ repo::FindRoute          (哈希 O(1))",
-      " │                          ├─ repo::GetOrCreateInstance(复合键哈希)",
-      " │                          ├─ domain::AvailSellable    (纯函数)",
-      " │                          ├─ domain::SeatAlloc        (纯函数)",
-      " │                          └─ repo::AddOrder → store::Flush",
-      " ├─ POST /api/refund ────▶ service::Refund",
-      " │                          ├─ 释放座位 / 收缩订单",
-      " │                          ├─ 清理失效候补登记",
-      " │                          ├─ domain::WaitlistFind     (纯函数)",
-      " │                          └─ 为候补建单 → store::Flush",
-      " └─ POST /api/admin/checkin ▶ service::Checkin",
-      "                             ├─ domain::PlanCheckin     (纯函数)",
-      "                             ├─ 执行升舱（回写座位位图）",
-      "                             ├─ 执行强制退票（按 bookSeq 倒序）",
-      "                             └─ 锁定航班 → store::Flush",
-    ]),
+    h1("四、主要算法流程图"),
+    body("系统核心业务由三条算法链路构成：订票（含各类失败出口）、退票与候补撮合、登机超卖消解。流程图中圆角矩形表示处理步骤，六边形表示判定，红色框表示异常/失败出口。"),
+    imgPara(path.join(ASSETS, "flow_book.png"), 560),
+    caption("图 4-1　订票算法流程图"),
+    imgPara(path.join(ASSETS, "flow_refund.png"), 560),
+    caption("图 4-2　退票与候补撮合流程图"),
+    imgPara(path.join(ASSETS, "flow_checkin.png"), 520),
+    caption("图 4-3　登机调整（超卖消解）流程图"),
   ];
 }
 
-// ─────────────────────────── 第四章 调试分析 ───────────────────────────
-function ch4() {
+// ─────────────────────────── 五、主要代码 ───────────────────────────
+function sec5() {
   return [
-    h1("第四章　调试分析"),
-    h2("4.1　调试过程中遇到的问题及解决"),
-    body("开发过程中记录并解决了以下具有代表性的问题。为便于复查，每个问题按现象、定位、解决与启示四步整理。"),
-    h3("问题一：候补撮合可能产生\u201c一人两单\u201d"),
-    body("现象：构造\u201c先登记候补、后通过正常途径订到票\u201d的场景时，其后的一次退票撮合为该乘客再次建单，同一身份证在同一航班出现两张有效订单，违反概要设计确立的不变量。"),
-    body("定位：join_waitlist 不校验登记人是否已持票；撮合前也不清理失效登记。两条路径叠加即可触发。"),
-    body("解决：登记端增加三条守卫——有余票时拒绝候补、已持有效订单拒绝、同舱位队列重复登记拒绝；撮合端在扫描前清除\u201c已持票者\u201d与\u201c同证重复\u201d的登记。"),
-    body("启示：不变量的维护点必须覆盖所有进入路径。候补队列的元素生命周期独立于订单，每次消费队列前都应重新验证其前提仍然成立。"),
-    h3("问题二：座位图网格列数差一导致整图错位"),
-    body("现象：浏览器中座位图每行数量逐行递减，图形整体呈阶梯状错位。"),
-    body("定位：每行渲染单元为\u201c行号 + 座位数 + 走道\u201d共 letters+2 个，而 CSS 网格仅声明 letters+1 列，每行溢出一个单元触发换行。"),
-    body("解决：列数改为 letters+2。"),
-    body("启示：前端网格布局的列数必须与\u201c逻辑单元数\u201d而非\u201c业务元素数\u201d对齐；此类差一错误在纯数据检查中不可见，需要视觉验收才能暴露。"),
-    h3("问题三：推荐航线包含已过去的日期"),
-    body("现象：以当日为目标日期请求推荐，返回结果中出现三天前的班次日期。"),
-    body("定位：推荐窗口原设计为目标日期 ±3 天，负向位移会命中过去日期，而过去班次对乘客毫无意义。"),
-    body("解决：窗口改为目标日期起 3 天内（位移 0~3）。"),
-    body("启示：时间窗口类需求必须显式声明\u201c是否含过去\u201d，不能把数学上的对称区间直接照搬为业务规则。"),
-    h3("问题四：状态文件路径在加载与落盘两处不一致"),
-    body("现象：以 --state 指定自定义路径启动时，程序从该路径加载，但落盘仍写死工作目录下的默认文件名，两个文件内容随即分叉。"),
-    body("定位：持久化调用点在注册路由时以字面量写死文件名，未接收启动参数。"),
-    body("解决：将状态路径作为参数贯穿注册函数，加载与落盘使用同一路径。"),
-    body("启示：同一资源的\u201c读路径\u201d与\u201c写路径\u201d必须来自同一配置源；字面量重复是配置分裂的常见根源。"),
-    h3("问题五：登机人数统计的语义歧义"),
-    body("现象：单测断言登机计划中经济舱人数为 159（含超卖），实际返回 156，测试失败。"),
-    body("定位：boarded 字段被设计为\u201c升舱调整后的最终分布\u201d，随升舱在舱位间转移；测试者按调整前的口径书写断言。"),
-    body("解决：修正测试预期，并在代码注释中显式声明该字段为\u201c调整后\u201d语义。"),
-    body("启示：跨舱位转移的统计量必须在接口注释中写明\u201c统计时点\u201d，否则测试者与实现者对同一字段各执一词。"),
-    h3("问题六：修改定额校验的已售口径"),
-    body("现象：航线某舱位已售 156 张（含超卖），管理员把定额改回 150 被拒绝，而改定额定额 156 则通过，直觉上\u201c定额\u201d似乎应可回退。"),
-    body("定位：指导书规定\u201c某天已售 40 张，定额不能修改成 <40\u201d，已售口径是含超卖的实际售票量；定额低于已售意味着已售出的票失去定额依据。"),
-    body("解决：维持\u201c新定额 ≥ 所有班次已售最大值\u201d的校验，并在使用说明中向管理员说明该约束的由来。"),
-    body("启示：指导书给出的校验示例即验收口径，实现不得按直觉\u201c纠正\u201d；确需放宽时应先修改需求认知而非代码。"),
-    h2("4.2　算法时空分析"),
-    caption("表 4-1　基本操作时空复杂度（R 航线数，n 订单数，k 候补数，S 舱位座位数）"),
-    table3(
-      ["操作", "时间复杂度", "说明"],
-      [
-        ["航班号定位航线", "O(1) 均摊", "FNV-1a 哈希 + 拉链法，装填因子 3/4 触发倍增扩容"],
-        ["(航班号,日期) 定位实例", "O(1) 均摊", "复合键哈希；惰性创建避免预生成 420 个班次"],
-        ["按起点/终点查询航线", "O(R)", "顺序扫描并逐条组装视图，R ≤ 数十条，常数小"],
-        ["订票（含座位分配）", "O(S)", "全舱位空闲扫描为最坏情形；占用位图判位 O(1)"],
-        ["候补登记 / 出队", "O(1)", "链队列头尾指针；remove_at 按位 O(k)"],
-        ["退票 + 撮合", "O(n + k·S)", "订单查重 O(n)；每撮合一单做一次座位分配 O(S)"],
-        ["登机调整计划", "O(n + ΣS)", "位图副本上分配；候选序列近有序，插入排序实际近 O(n)"],
-        ["状态落盘 / 加载", "O(总状态量)", "全量 JSON 序列化；写临时文件后 rename 保证原子性"],
-      ],
-      [26, 20, 54],
-    ),
-    body("空间方面，系统状态为 O(R + 班次实例数 + Σ订单 + Σ候补)；座位占用位图为 3 × 40 × 6 字节的常数规模；峰值额外开销出现在登机调整时的位图副本与推荐扫描，均为千字节级。"),
-    h2("4.3　改进设想"),
-    li("候补撮合与合并两棵平衡结构：若将候补队列升级为按票数的有序结构，可用树状合并把撮合降至 O(log k)；当前票数上限为 6，线性扫描已足够。", "1."),
-    li("锁粒度：当前一把全局互斥锁保证正确性；若演示并发，可按航班实例分桶加锁，读多写少的查询接口可改为读写锁。", "2."),
-    li("落盘增量化：全量 JSON 在状态量大时写放大明显，可改为操作日志（append-only）加周期快照。", "3."),
-    li("前端可增加局部刷新与座位图增量渲染；当前全量重拉在演示规模下已足够流畅。", "4."),
-  ];
-}
-
-// ─────────────────────────── 第五章 用户使用说明 ───────────────────────────
-function ch5() {
-  return [
-    h1("第五章　用户使用说明"),
-    h2("5.1　环境要求与构建"),
-    body("程序支持 Windows 与 macOS。以提交环境 Windows 为例：安装 Visual Studio 2022 并勾选\u201c使用 C++ 的桌面开发\u201d，在开发者命令行执行以下两步构建，得到 build\\Release\\airline.exe（主程序）与 airline_tests.exe（测试程序）。第三方依赖仅两个头文件，已随仓库附带，构建过程不需要联网。"),
+    h1("五、主要代码"),
+    body("因篇幅所限，以下节选自研数据结构核心、服务层核心用例与业务策略函数三部分主要代码；完整带注释的源程序见随附仓库与光盘。"),
+    h2("1. 数据结构核心实现"),
+    body("（1）顺序表 SeqList：尾部追加、按位插入与按位删除。"),
     ...codeBlock([
-      "git clone https://github.com/yulabu/airline.git",
-      "cd airline",
-      "cmake -S . -B build -G \"Visual Studio 17 2022\" -A x64",
-      "cmake --build build --config Release",
+      "template <class T>",
+      "class SeqList {",
+      "public:",
+      "    // 尾部追加：容量不足时倍增扩容，均摊 O(1)",
+      "    Status push_back(const T& v) {",
+      "        if (size_ == cap_ && !grow(cap_ ? cap_ * 2 : kInitCap))",
+      "            return Status::INTERNAL;",
+      "        buf_[size_++] = v;",
+      "        return Status::OK;",
+      "    }",
+      "    // 按位插入：i 及其后的元素整体后移，O(n)",
+      "    Status insert_at(int i, const T& v) {",
+      "        if (i < 0 || i > size_) return Status::INVALID_ARG;",
+      "        if (size_ == cap_ && !grow(cap_ ? cap_ * 2 : kInitCap))",
+      "            return Status::INTERNAL;",
+      "        for (int k = size_; k > i; --k) buf_[k] = buf_[k - 1];",
+      "        buf_[i] = v;  ++size_;",
+      "        return Status::OK;",
+      "    }",
+      "    // 按位删除：i 之后的元素整体前移，O(n)",
+      "    Status remove_at(int i) {",
+      "        if (i < 0 || i >= size_) return Status::INVALID_ARG;",
+      "        for (int k = i; k + 1 < size_; ++k) buf_[k] = buf_[k + 1];",
+      "        --size_;",
+      "        return Status::OK;",
+      "    }",
     ]),
-    h2("5.2　个人信息配置"),
-    body("将 student.env.example 复制为 student.env，按 KEY=VALUE 格式填写 CLASS（班级）、STUDENT_ID（学号）、NAME（姓名），重启程序后启动横幅与网页页头即显示设计者信息。该文件不被纳入版本管理；Windows 双击运行时须与 exe 同目录。"),
-    h2("5.3　启动与访问"),
-    body("将 airline.exe 置于项目根目录（与 web 文件夹同级）后双击，或命令行运行。控制台打印横幅并保持运行，浏览器访问 http://localhost:8080 即可使用。首次运行会弹出防火墙提示，选择允许访问。端口被占用时可用 --port 换端口；删除 state.json 后重启即恢复干净演示数据。"),
-    h2("5.4　乘客端操作"),
-    li("查询航线：在\u201c查询航线\u201d区填写起点或终点（至少一项），可再按星期过滤，点击查询，结果以航线卡片展示分舱位余票与票价。", "①"),
-    li("订票：点击卡片中的\u201c订票\u201d，在弹窗中选择舱位与张数，可在座位图中点选具体座位（也可留空由系统分配），填写姓名与身份证后提交；成功返回订单号与座位号。", "②"),
-    li("登记候补：余票不足时订票失败界面会给出剩余可售量与候补人数，点击\u201c登记候补\u201d完成排队，界面显示当前位次。", "③"),
-    li("退票：在\u201c退票\u201d区填写航班号、日期、身份证与张数（0 表示整单全退）后提交，界面显示退票张数及本次被撮合成功的候补者名单。", "④"),
-    li("查看推荐：订票失败界面可点击\u201c同目的地其他航线\u201d，系统列出未来三天内有票的替代航班。", "⑤"),
-    h2("5.5　管理员端操作"),
-    li("新建航线：切换到\u201c管理员\u201d页签，在\u201c新建航线\u201d区填写航班号、起终点、机型、飞行日与三舱位配置后创建；航班号重复或配置不合法会被拒绝并提示原因。", "①"),
-    li("修改航线：选择航班号后点击\u201c载入\u201d，修改后保存。注意：各舱位新定额不得低于该舱位已售最大值；有已售票时不能更换机型。", "②"),
-    li("查看订票记录：按航班号、日期、身份证任意组合过滤，表格展示订单号、舱位、张数、座位、订票时间与状态。", "③"),
-    li("模拟登机：填写航班号与日期后执行，界面输出调整报告——各舱位登机数与物理座位数对照、升舱名单（含新座位号）、强制退票名单（按最后订票优先）。登机后该航班锁定。", "④"),
-    h2("5.6　常见问题"),
-    li("双击后窗口一闪而过：多为 web 文件夹未与 exe 同目录，改在项目根目录用命令行运行可看到具体报错。", "1."),
-    li("端口占用：使用 --port 9090 等更换端口。", "2."),
-    li("控制台中文乱码：构建已强制 UTF-8；旧版命令行可先执行 chcp 65001。", "3."),
+    body("（2）链队列 LinkQueue：入队、出队与按位删除（候补撮合\u201c跳过队首\u201d）。"),
+    ...codeBlock([
+      "template <class T>",
+      "class LinkQueue {",
+      "public:",
+      "    // 入队：尾部追加，O(1)",
+      "    Status enqueue(const T& v) {",
+      "        Node* node = new (std::nothrow) Node{v, nullptr};",
+      "        if (!node) return Status::INTERNAL;",
+      "        if (tail_) tail_->next = node; else head_ = node;",
+      "        tail_ = node;  ++size_;",
+      "        return Status::OK;",
+      "    }",
+      "    // 出队：取走队首，O(1)",
+      "    Status dequeue(T* out) {",
+      "        if (empty()) return Status::WAITLIST_EMPTY;",
+      "        Node* p = head_;",
+      "        if (out) *out = p->data;",
+      "        head_ = p->next;",
+      "        if (!head_) tail_ = nullptr;",
+      "        delete p;  --size_;",
+      "        return Status::OK;",
+      "    }",
+      "    // 按位删除：候补撮合时跳过队首、取走第 index 个，O(k)",
+      "    Status remove_at(int index, T* out) {",
+      "        if (index < 0 || index >= size_) return Status::INVALID_ARG;",
+      "        Node* prev = nullptr;  Node* cur = head_;",
+      "        for (int i = 0; i < index; ++i) { prev = cur; cur = cur->next; }",
+      "        if (out) *out = cur->data;",
+      "        if (prev) prev->next = cur->next; else head_ = cur->next;",
+      "        if (cur == tail_) tail_ = prev;",
+      "        delete cur;  --size_;",
+      "        return Status::OK;",
+      "    }",
+    ]),
+    body("（3）哈希索引 HashIndex：拉链法插入与查找。"),
+    ...codeBlock([
+      "template <class K, class V, class H = DefaultHash<K>>",
+      "class HashIndex {",
+      "public:",
+      "    // 插入/更新：拉链法处理冲突，装填因子 > 3/4 时扩容重散列",
+      "    Status put(const K& key, const V& value) {",
+      "        std::size_t idx = H{}(key) & static_cast<std::size_t>(bucket_count_ - 1);",
+      "        for (Entry* p = buckets_[idx]; p; p = p->next)",
+      "            if (p->key == key) { p->value = value; return Status::OK; }",
+      "        buckets_[idx] = new Entry{key, value, buckets_[idx]};",
+      "        ++count_;",
+      "        if (count_ > bucket_count_ * 3 / 4) rehash(bucket_count_ * 2);",
+      "        return Status::OK;",
+      "    }",
+      "    // 查找：平均 O(1)",
+      "    V* get(const K& key) {",
+      "        std::size_t idx = H{}(key) & static_cast<std::size_t>(bucket_count_ - 1);",
+      "        for (Entry* p = buckets_[idx]; p; p = p->next)",
+      "            if (p->key == key) return &p->value;",
+      "        return nullptr;",
+      "    }",
+    ]),
+    h2("2. 服务层核心用例"),
+    body("（1）订票用例 book：\u201c校验段 → 变更段\u201d两段式，校验段集中全部可能失败的条件，变更段只做必然成功的内存修改。"),
+    ...codeBlock([
+      "Result<BookingOut> AirlineService::book(const BookCmd& cmd) {",
+      "    std::lock_guard<std::mutex> lock(mu_);",
+      "    /* ── 第一段：全部校验（只读，可失败） ────────────── */",
+      "    Status st = parse_name_idcard(cmd.name, cmd.id_card);",
+      "    if (st != Status::OK) return Result<BookingOut>::failure(st);",
+      "    st = parse_cabin_qty(cmd.cabin, cmd.qty);",
+      "    if (st != Status::OK) return Result<BookingOut>::failure(st);",
+      "    Route* route = require_route(cmd.flight_no, &st);",
+      "    if (!route) return Result<BookingOut>::failure(st);",
+      "    Date d;",
+      "    if (cmd.date.empty()) d = route->next_date(today_);",
+      "    else if (!date_from_string(cmd.date, &d))",
+      "        return Result<BookingOut>::failure(Status::INVALID_ARG);",
+      "    FlightInstance* inst = repo_.get_or_create_instance(route->flight_no, d);",
+      "    if (!inst) return Result<BookingOut>::failure(Status::INTERNAL);",
+      "    if (inst->phase == FLIGHT_LOCKED)",
+      "        return Result<BookingOut>::failure(Status::FLIGHT_LOCKED);",
+      "    // 一人一航班一单",
+      "    if (inst->find_order_by_idcard(cmd.id_card.c_str()) != nullptr)",
+      "        return Result<BookingOut>::failure(Status::DUPLICATE_ORDER);",
+      "    // 可售余量（含超卖额度）不足 → NO_SEAT，附上下文供前端转候补/推荐",
+      "    if (avail_sellable(*route, *inst, cmd.cabin) < cmd.qty) {",
+      "        BookingOut out;",
+      "        out.remaining = avail_sellable(*route, *inst, cmd.cabin);",
+      "        out.waitlist_size = inst->wait_lists[cmd.cabin].size();",
+      "        return Result<BookingOut>::failure_with(Status::NO_SEAT, std::move(out));",
+      "    }",
+      "    // 分配座位（全有或全无：assigned==0 表示整单转超卖待定）",
+      "    char seats[kMaxSeatsPerOrder][kSeatCodeLen];  int assigned = 0;",
+      "    st = seat_alloc(layout, *inst, cmd.cabin, cmd.qty, cmd.seat.c_str(),",
+      "                    seats, &assigned);",
+      "    if (st != Status::OK) return Result<BookingOut>::failure(st);",
+      "    /* ── 第二段：变更（不可能失败） ──────────────────── */",
+      "    Order o;",
+      "    long seq = repo_.next_order_seq();",
+      "    repo_.make_order_id(seq, o.order_id, kOrderIdLen);",
+      "    o.cabin = cmd.cabin;  o.qty = cmd.qty;",
+      "    o.seat_count = assigned;  o.seat_pending = (assigned == 0);",
+      "    o.price_at_booking = route->cabins[cmd.cabin].price;",
+      "    o.book_seq = seq;  o.status = ORDER_ACTIVE;",
+      "    for (int k = 0; k < assigned; ++k) {",
+      "        int row = 0; char letter = 0;",
+      "        seat_code_parse(seats[k], &row, &letter);",
+      "        inst->set_occupied(cmd.cabin, row, letter, true);",
+      "    }",
+      "    inst->orders.push_back(o);  inst->sold[cmd.cabin] += cmd.qty;",
+      "    /* 响应装配与原子落盘（略），见完整源程序 */",
+      "    return Result<BookingOut>::success(out);",
+      "}",
+    ]),
+    body("（2）退票后的候补撮合：同舱位队列按\u201c首个能满足者优先\u201d循环取人建单。"),
+    ...codeBlock([
+      "// 撮合前清理失效登记：已持有效订单者、同身份证重复登记",
+      "PurgeStale(inst, queue);",
+      "int remaining = n;                 // 本次释放的票额",
+      "while (remaining > 0) {",
+      "    int widx = -1;  WaitEntry e;",
+      "    if (!waitlist_find(queue, remaining, &widx, &e)) break;",
+      "    queue.remove_at(widx, &e);    // 取走首个满足者",
+      "    char wseats[kMaxSeatsPerOrder][kSeatCodeLen];",
+      "    int wassigned = 0;",
+      "    seat_alloc(layout, *inst, e.cabin, e.qty, \"\", wseats, &wassigned);",
+      "    Order w;",
+      "    long seq = repo_.next_order_seq();",
+      "    repo_.make_order_id(seq, w.order_id, kOrderIdLen);",
+      "    w.cabin = e.cabin;  w.qty = e.qty;",
+      "    w.seat_count = wassigned;  w.seat_pending = (wassigned == 0);",
+      "    w.price_at_booking = route->cabins[e.cabin].price;",
+      "    w.book_seq = seq;  w.status = ORDER_ACTIVE;",
+      "    for (int k = 0; k < wassigned; ++k) { /* 置占用位图并记座位号 */ }",
+      "    inst->orders.push_back(w);",
+      "    inst->sold[e.cabin] += e.qty;",
+      "    remaining -= e.qty;",
+      "    // 追加到撮合名单 out.promoted（姓名、证件、张数、座位号）",
+      "}",
+    ]),
+    h2("3. 业务策略函数"),
+    body("（1）座位分配 seat_alloc：支持指定座位校验与环形顺序扫描；可用座位不足时整单待定。"),
+    ...codeBlock([
+      "Status seat_alloc(const SeatLayout& layout, const FlightInstance& inst,",
+      "                  int cabin, int qty, const char* preferred,",
+      "                  char out[][kSeatCodeLen], int* assigned) {",
+      "    if (assigned) *assigned = 0;",
+      "    if (cabin < 0 || cabin >= CABIN_COUNT) return Status::INVALID_ARG;",
+      "    if (qty <= 0 || qty > kMaxSeatsPerOrder) return Status::INVALID_ARG;",
+      "    const CabinLayout& cl = layout.cabin[cabin];",
+      "    int start_row = cl.row_start, start_col = 0;   // 默认起点",
+      "    if (preferred && preferred[0] != '\\0') {       // 指定座位",
+      "        int row = 0;  char letter = 0;",
+      "        if (!seat_code_parse(preferred, &row, &letter)) return Status::INVALID_ARG;",
+      "        if (seat_cabin_of(layout, row, letter) != cabin) return Status::CABIN_MISMATCH;",
+      "        if (!inst.is_free(cabin, row, letter)) return Status::SEAT_TAKEN;",
+      "        start_row = row;",
+      "        start_col = static_cast<int>(std::strchr(cl.letters, letter) - cl.letters);",
+      "    }",
+      "    // 全有或全无：可用座位不足 qty 时整单待定，避免半张订单有座",
+      "    if (count_free(layout, inst, cabin) < qty) return Status::OK;",
+      "    const int rows = cl.row_end - cl.row_start + 1;",
+      "    const int total = rows * cl.seats_per_row;",
+      "    const int start_idx = (start_row - cl.row_start) * cl.seats_per_row + start_col;",
+      "    int n = 0;",
+      "    for (int k = 0; k < total && n < qty; ++k) {",
+      "        int idx = (start_idx + k) % total;        // 环形扫描",
+      "        int row = cl.row_start + idx / cl.seats_per_row;",
+      "        char letter = cl.letters[idx % cl.seats_per_row];",
+      "        if (!inst.is_free(cabin, row, letter)) continue;",
+      "        seat_code_make(row, letter, out[n]);",
+      "        ++n;",
+      "    }",
+      "    if (assigned) *assigned = n;",
+      "    return Status::OK;",
+      "}",
+    ]),
+    body("（2）候补撮合查找 waitlist_find：返回队列中首个\u201c所需票量 ≤ 释放票额\u201d的登记位置。"),
+    ...codeBlock([
+      "bool waitlist_find(const LinkQueue<WaitEntry>& queue, int released_qty,",
+      "                   int* index, WaitEntry* out) {",
+      "    if (released_qty <= 0) return false;",
+      "    bool found = false;",
+      "    int i = 0;",
+      "    queue.for_each([&](const WaitEntry& e) {",
+      "        if (!found && e.qty <= released_qty) {   // 首个能满足者",
+      "            found = true;",
+      "            if (index) *index = i;",
+      "            if (out) *out = e;",
+      "        }",
+      "        ++i;",
+      "    });",
+      "    return found;",
+      "}",
+    ]),
+    body("（3）登机调整计划 plan_checkin：先商务升头等、再经济升商务，其余无座订单按最后订票优先强制退票。"),
+    ...codeBlock([
+      "Status plan_checkin(const Route& route, const FlightInstance& inst,",
+      "                    CheckinPlan* out) {",
+      "    // 1. 统计各舱登机人数；取各舱物理座位数",
+      "    for (int i = 0; i < n; ++i)",
+      "        if (inst.orders[i].holds_tickets())",
+      "            out->boarded[inst.orders[i].cabin] += inst.orders[i].qty;",
+      "    for (int c = 0; c < CABIN_COUNT; ++c)",
+      "        out->physical[c] = layout.seats_of(c);",
+      "    // 2. 收集无座订单，按订票序号倒序（最后订票者最前）",
+      "    for (int i = 0; i < n; ++i)",
+      "        if (inst.orders[i].seat_pending)",
+      "            cands[inst.orders[i].cabin].push_back({inst.orders[i].book_seq, i});",
+      "    for (int c = 0; c < CABIN_COUNT; ++c)",
+      "        sort_desc(cands[c].data(), cands[c].size());   // 插入排序",
+      "    // 3. 先清上方舱位：商务舱超卖 → 头等舱",
+      "    int biz_excess = out->boarded[CABIN_BUSINESS] - out->physical[CABIN_BUSINESS];",
+      "    if (biz_excess > 0) {",
+      "        int room = out->physical[CABIN_FIRST] - out->boarded[CABIN_FIRST];",
+      "        upgrade_from(CABIN_BUSINESS, CABIN_FIRST, Min(biz_excess, room));",
+      "    }",
+      "    // 4. 再接下方：经济舱超卖 → 商务舱",
+      "    int eco_excess = out->boarded[CABIN_ECONOMY] - out->physical[CABIN_ECONOMY];",
+      "    if (eco_excess > 0) {",
+      "        int room = out->physical[CABIN_BUSINESS] - out->boarded[CABIN_BUSINESS];",
+      "        upgrade_from(CABIN_ECONOMY, CABIN_BUSINESS, Min(eco_excess, room));",
+      "    }",
+      "    // 5. 仍无座订单 → 强制退票名单（已按最后订票优先）",
+      "    for (int c = 0; c < CABIN_COUNT; ++c)",
+      "        for (int k = 0; k < cands[c].size(); ++k) {",
+      "            int idx = cands[c].at(k).index;",
+      "            if (!upgraded.at(idx)) out->forfeits.push_back(idx);",
+      "        }",
+      "    return Status::OK;",
+      "}",
+    ]),
+    body("注：以上节选为排版删减了少量变量声明与输出装配代码，逻辑与仓库中源程序一致。"),
   ];
 }
 
-// ─────────────────────────── 第六章 测试数据及测试结果 ───────────────────────────
-function ch6() {
+// ─────────────────────────── 六、实验截图 ───────────────────────────
+function sec6() {
+  const shot = (name) => path.join(SHOTS, name);
   return [
-    h1("第六章　测试数据及测试结果"),
-    h2("6.1　测试方法与覆盖"),
-    body("测试分三层组织。第一层为核心层单元测试：对顺序表、链队列、哈希索引、日期运算、座位分配、候补撮合、登机调整计划及 service 层全链路共编写 1432 项断言，全部通过；该测试只链接不含第三方的核心静态库，可在任何环境独立运行。第二层为接口端到端测试：服务启动后以 HTTP 请求逐条驱动全部接口，覆盖正常流与错误流。第三层为浏览器验收：对页面渲染、座位图交互与页头信息进行人工视觉核对。"),
-    h2("6.2　测试用例及结果"),
-    body("下表列出具有代表性的接口级测试用例。实际结果均为程序真实运行输出，全部符合预期。"),
-    caption("表 6-1　代表性测试用例"),
+    h1("六、实验截图"),
+    h2("1. 测试用例"),
+    body("测试分三层：核心层单元测试（顺序表、链队列、哈希索引、日期运算、座位分配、候补撮合、登机调整计划及用例链路，共 1432 项断言全部通过）；接口端到端测试（逐条驱动全部接口验证正常流与错误流）；浏览器界面验收。下表为代表性测试用例及实际结果。"),
+    caption("表 6-1　代表性测试用例与结果", true),
     table3(
       ["编号", "模块", "输入 / 前置操作", "预期结果", "实际结果"],
       [
-        ["T01", "查询航线", "起点=广州", "返回该起点全部航线及分舱余票", "返回 3 条（含 CZ3101），一致"],
-        ["T02", "查询航线", "终点=北京", "命中所有到达北京的航线", "返回 CZ3101、MU5203 等，一致"],
-        ["T03", "订票", "CZ3101 经济舱 2 张，自动分配", "出票并返回连续座位号", "返回 7A、7B，一致"],
-        ["T04", "订票", "CZ3101 经济舱 1 张，指定 9C", "出票座位 9C", "一致"],
-        ["T05", "订票", "指定已被占用座位 9C", "拒绝：SEAT_TAKEN", "一致"],
-        ["T06", "订票", "同一身份证再次订同航班", "拒绝：DUPLICATE_ORDER", "一致"],
-        ["T07", "超卖", "商务舱订满定额+超卖上限后再订", "拒绝：NO_SEAT，附剩余可售 0 与候补人数", "一致"],
-        ["T08", "候补登记", "NO_SEAT 后登记（甲 2 张、乙 5 张）", "入队并返回位次 1、2", "一致"],
-        ["T09", "候补守卫", "有余票时直接登记候补", "拒绝：NOT_ELIGIBLE", "一致"],
-        ["T10", "候补守卫", "已持订单者登记候补", "拒绝：DUPLICATE_ORDER", "一致"],
-        ["T11", "退票撮合", "退 3 张；队首要 2 张、次位要 5 张", "队首获票 2 张带座位号，次位跳过", "一致，乙未被撮合"],
-        ["T12", "退票撮合", "再退 5 张", "乙（5 张）获票", "一致"],
-        ["T13", "部分退票", "6 张订单退 1 张", "订单保留 5 张，状态为部分退票", "一致"],
-        ["T14", "一致性", "候补者后经正常途径持票，再触发撮合", "其残留登记被清理，不产生第二张订单", "一致"],
-        ["T15", "修改航线", "已售 6 张，定额改 5", "拒绝：QUOTA_BELOW_SOLD", "一致"],
-        ["T16", "修改航线", "有已售票时更换机型", "拒绝：NOT_ELIGIBLE", "一致"],
-        ["T17", "登机调整", "经济舱 156 座售 157 张，商务舱全空", "1 人升商务舱并分配新座位，无人被强制退票", "一致"],
-        ["T18", "登机锁定", "登机后再订票", "拒绝：FLIGHT_LOCKED（HTTP 423）", "一致"],
-        ["T19", "航线推荐", "订票失败后请求同目的地推荐", "列出未来三天内有票的其他航班，不含过去日期", "返回 MU5101、MU5203，一致"],
-        ["T20", "持久化", "重启程序", "从 state.json 恢复全部航线、订单、候补与序号", "重启后记录完整恢复，一致"],
-        ["T21", "数据结构", "顺序表/链队列/哈希索引 1432 项断言", "全部通过", "1432 项 0 失败"],
+        ["T01", "查询航线", "起点 = 广州", "返回广州出发的全部航线及分舱余票", "返回 CZ3101、CZ3401、CZ3501，一致"],
+        ["T02", "订票", "CZ3101 经济舱 2 张，自动分配", "出票并返回连续座位号", "订单 O000001，座位 7A、7B"],
+        ["T03", "订票", "指定座位 9C，订 1 张", "出票座位 9C", "一致"],
+        ["T04", "订票", "同一身份证重复订票", "拒绝：DUPLICATE_ORDER", "一致"],
+        ["T05", "订票", "经济舱订满（定额+超卖上限）后再订", "拒绝：NO_SEAT，附剩余可售 0 与候补人数", "一致"],
+        ["T06", "候补登记", "NO_SEAT 后登记候补", "入队并返回排队位次", "孙八第 1 位"],
+        ["T07", "候补登记", "尚有余票时登记候补 / 已持订单者登记", "拒绝：NOT_ELIGIBLE / DUPLICATE_ORDER", "一致"],
+        ["T08", "退票撮合", "退 5 张；队首孙八要 1 张、其次甲要 2 张、乙要 5 张", "孙八、甲依次获票（座位 7D / 7E、7F），乙被跳过", "一致（见图 6-6）"],
+        ["T09", "部分退票", "6 张订单退 1 张", "订单保留 5 张，状态为部分退票", "一致"],
+        ["T10", "修改航线", "舱位已售 6 张，定额改 5", "拒绝：QUOTA_BELOW_SOLD", "一致"],
+        ["T11", "修改航线", "有已售票时更换机型", "拒绝：NOT_ELIGIBLE", "一致"],
+        ["T12", "登机调整", "商务舱超卖 2 张、经济舱超卖 6 张后执行登机", "商务 2 张升头等（1A、1C）；经济 6 张按最后订票先退强制退票", "一致（见图 6-8）"],
+        ["T13", "登机锁定", "登机后再订票 / 退票", "拒绝：FLIGHT_LOCKED（HTTP 423）", "一致"],
+        ["T14", "航线推荐", "订票失败后请求同目的地推荐", "列出未来三天内有票的其他航线", "去北京返回 MU5101、MU5203"],
+        ["T15", "持久化", "重启程序", "从 state.json 恢复全部航线、订单、候补与序号", "重启后记录完整恢复"],
+        ["T16", "核心结构", "顺序表 / 链队列 / 哈希索引等 1432 项断言", "全部通过", "1432 项 0 失败"],
       ],
-      [8, 12, 28, 28, 24],
+      [6, 11, 27, 29, 27],
     ),
-    h2("6.3　测试结论"),
-    body("三层测试全部通过：核心数据结构在 1432 项断言下无失败；接口端到端用例覆盖全部基本要求与三项扩展的正常流与错误流；浏览器验收确认页面渲染、座位图交互与设计者信息显示正确。系统在演示规模（18 条航线、百余订单）下响应即时，功能完整性与规则一致性达到设计预期。"),
+    h2("2. 程序截图"),
+    body("以下截图为程序实际运行界面（浏览器访问本地服务），页头显示设计者的班级、学号与姓名。"),
+    imgPara(shot("01_search.png"), 540),
+    caption("图 6-1　查询航线界面：航线卡片展示航班号、机型、飞行日、最近班次与分舱余票"),
+    imgPara(shot("02_booking_dialog.png"), 560),
+    caption("图 6-2　订票对话框与图形化座位图：支持点选座位（绿色可选、灰色已售）"),
+    imgPara(shot("03_book_success.png"), 560),
+    caption("图 6-3　订票成功：返回订单号与座位号"),
+    imgPara(shot("04_no_seat.png"), 560),
+    caption("图 6-4　余票不足：给出剩余可售量与候补登记入口"),
+    imgPara(shot("05_waitlist_ok.png"), 560),
+    caption("图 6-5　候补登记成功：显示排队位次与撮合说明"),
+    imgPara(shot("06_refund_match.png"), 560),
+    caption("图 6-6　退票后候补撮合结果：孙八（1 张）与候补甲（2 张）获票，候补乙（5 张）因票额不足被跳过"),
+    imgPara(shot("07_records.png"), 560),
+    caption("图 6-7　管理员查看订票记录：可按航班、日期、身份证过滤，状态列标注部分退票、已升舱等"),
+    imgPara(shot("08_checkin_report.png"), 560),
+    caption("图 6-8　模拟登机调整报告：各舱登机对照、升舱名单（含新座位号）与强制退票名单"),
+    h2("3. 实验结果分析"),
+    body("（1）功能正确性。由表 6-1 与图 6-1 至图 6-8，题目六项基本要求与三项扩展要求全部验证通过：查询航线输出完整字段；订票返回订单号与座位号并支持指定座位；余票不足时转入候补或推荐；退票后按\u201c首个能满足者优先\u201d撮合，票额不足的候补者被正确跳过；管理员建改航线的合法性校验与记录查询正常；登机调整按\u201c经济→商务→头等\u201d升舱并按\u201c最后订票先退\u201d强制退票，报告输出清晰。"),
+    body("（2）边界与异常处理。系统对重复订票、指定座位被占用、余票不足、定额低于已售、有票换机型、登机后继续操作等情况均给出明确错误码与中文提示；候补登记设有\u201c有余票拒绝、已持订单拒绝、同队列重复拒绝\u201d三条守卫，撮合前自动清理失效登记，保证同一身份证不会出现两张有效订单。"),
+    body("（3）性能与复杂度印证。在 18 条航线、约 40 条订单的演示规模下各操作响应即时；订票、退票、登机调整的最坏路径（座位扫描 O(S)、候补扫描 O(k)、登机计划 O(n + ΣS)）与理论分析一致。核心层 1432 项断言全部通过，且该测试仅链接不含第三方依赖的核心库，说明数据结构与算法实现自包含、可独立验证。"),
+    body("（4）健壮性。程序对状态采用\u201c写临时文件后 rename\u201d的原子落盘方式，重启后可完整恢复航线、订单、候补与序号；座位占用位图由订单重建，保证显示与实际出票一致。界面验收中发现并修复了接口失败响应未携带上下文的问题（NO_SEAT 须返回剩余可售量与候补人数供前端展示），修复后界面与接口行为一致。"),
   ];
 }
 
-// ─────────────────────────── 附录 ───────────────────────────
-function appendix() {
+// ─────────────────────────── 七、小结 ───────────────────────────
+function sec7() {
   return [
-    h1("附　　录"),
-    body("按指导书要求，带注释的完整源程序不贴于报告正文，随源码仓库与光盘提交。以下为源程序文件清单（共 46 个文件，版本管理于 GitHub 仓库 yulabu/airline，提交历史完整可追溯）。"),
-    caption("表 F-1　源程序文件清单"),
-    table3(
-      ["目录", "文件", "职责"],
-      [
-        ["src/base/", "status.h/.cpp, date.h/.cpp, result.h", "错误码、公历日期运算、Result 包装"],
-        ["src/ds/", "seq_list.h, link_queue.h, hash_index.h", "自研顺序表、链队列、哈希索引"],
-        ["src/domain/", "types, route, seat_layout, instance, order, waitlist", "实体定义与不变量"],
-        ["src/domain/policies/", "avail, seat_alloc, waitlist_match, checkin_plan, config_check", "纯策略函数：余票/座位/撮合/登机计划/校验"],
-        ["src/repo/", "repository.h/.cpp", "状态聚合、两级哈希索引、惰性实例、序号生成"],
-        ["src/service/", "airline_service, query, booking, admin, seed, dto", "六个用例的实现与内置种子数据"],
-        ["src/store/", "store.h/.cpp", "state.json 原子读写"],
-        ["src/api/", "server.h/.cpp", "HTTP 路由、参数校验、JSON 编解码"],
-        ["src/app/", "main.cpp, student_info.h/.cpp", "启动参数、状态恢复、个人信息配置"],
-        ["web/", "index.html, css/style.css, js/app.js", "零构建静态前端"],
-        ["tests/", "test_main.cpp, test_service.cpp", "核心层与用例链路测试（1432 项断言）"],
-        ["third_party/", "httplib.h, nlohmann/json.hpp", "header-only 第三方库（仅外层使用）"],
-      ],
-      [20, 38, 42],
-    ),
-    body("构建产物与运行时状态文件（build/、state.json、student.env）不入版本库；其中 student.env 携带个人信息，仅随光盘交付。"),
+    h1("七、小结"),
+    body("本课程设计完成了航空客运订票系统的设计与实现，覆盖题目全部基本要求与三项扩展要求。系统以 C++17 分层实现，顺序表、链队列、哈希索引、座位位图与插入排序等数据结构均自行实现并用于具体业务：顺序表存放航线与订单，链队列实现每舱位一条候补队列，两级哈希索引把航班与班次的定位降到平均 O(1)，位图直接寻址管理座位占用。核心算法库不依赖第三方库，通过 1432 项断言测试验证。"),
+    body("设计过程中有三点体会较深：第一，题目留白处需要显式定义规则并保持全程一致，如库存按\u201c航班 × 日期\u201d建模、余票与可售余量分离、超卖按舱位独立设限、候补撮合\u201c首个能满足者优先\u201d，这些规则既是实现前提，也是可验证的约束；第二，用例统一采用\u201c校验段 → 变更段\u201d两段式，把全部可能失败的操作放在只读校验阶段，变更阶段只做必然成功的修改，从而在不引入回滚机制的情况下保证了操作原子性；第三，自动化测试与真实界面验收互相补充，本次调试中界面验收就发现了接口失败响应丢失上下文的隐患，并已修复。"),
+    body("系统仍有可改进之处：当前以一把全局互斥锁保证并发安全，后续可按航班实例分段加锁；状态持久化为全量写入，数据规模扩大后可改为操作日志加周期快照；此外还可扩展多等级票价、改签、更多机型布局等功能，使系统更贴近真实业务。"),
   ];
 }
 
 // ─────────────────────────── 组装文档 ───────────────────────────
 const pgSize = { width: 11906, height: 16838 };
-const pgMargin = { top: 1440, bottom: 1440, left: 1701, right: 1417, header: 850, footer: 992 };
+const coverMargin = { top: 1701, bottom: 1418, left: 1701, right: 1134 };
+const bodyMargin = { top: 1701, bottom: 1418, left: 1701, right: 1134, header: 850, footer: 850 };
 
 function bodyHeader() {
   return new Header({ children: [
     new Paragraph({
       alignment: AlignmentType.CENTER,
       border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: BLACK } },
-      children: [new TextRun({ text: "《数据结构》课程设计报告", size: 18, color: "333333", font: FONT_BODY })],
+      children: [new TextRun({ text: "《数据结构》课程设计报告", size: 18, color: "333333", font: F_SONG })],
     }),
   ] });
 }
@@ -699,61 +704,55 @@ function pageFooter() {
     new Paragraph({
       alignment: AlignmentType.CENTER,
       children: [
-        new TextRun({ text: "- ", size: 21, font: FONT_BODY }),
+        new TextRun({ text: "- ", size: 21, font: F_SONG }),
         new TextRun({ children: [PageNumber.CURRENT], size: 21, font: { ascii: "Times New Roman" } }),
-        new TextRun({ text: " -", size: 21, font: FONT_BODY }),
+        new TextRun({ text: " -", size: 21, font: F_SONG }),
       ],
     }),
   ] });
 }
 
 const doc = new Document({
-  creator: safeText(STU.NAME),
+  creator: STU.name,
   title: "航空客运订票系统 - 数据结构课程设计报告",
   styles: {
     default: {
       document: {
-        run: { font: FONT_BODY, size: 24, color: BLACK },
+        run: { font: F_SONG, size: 24, color: BLACK },
         paragraph: { spacing: { line: 360 } },
       },
       heading1: {
-        run: { font: FONT_HEAD, size: 32, bold: true, color: BLACK },
-        paragraph: { alignment: AlignmentType.CENTER, spacing: { before: 480, after: 360, line: 360 }, outlineLevel: 0 },
+        run: { font: F_HEI, size: 32, bold: true, color: BLACK },
+        paragraph: { spacing: { before: 360, after: 200, line: 360 }, outlineLevel: 0 },
       },
       heading2: {
-        run: { font: FONT_HEAD, size: 30, bold: true, color: BLACK },
-        paragraph: { spacing: { before: 360, after: 240, line: 360 }, outlineLevel: 1 },
-      },
-      heading3: {
-        run: { font: FONT_HEAD, size: 28, bold: true, color: BLACK },
-        paragraph: { spacing: { before: 240, after: 120, line: 360 }, outlineLevel: 2 },
+        run: { font: F_HEI, size: 30, bold: true, color: BLACK },
+        paragraph: { spacing: { before: 260, after: 140, line: 360 }, outlineLevel: 1 },
       },
     },
   },
   sections: [
-    { // 第 1 节：封面（无页码页眉）
-      properties: { page: { size: pgSize, margin: { top: 0, bottom: 0, left: 0, right: 0 } } },
+    { // 第 1 节：封面（模板样式，无页眉页脚）
+      properties: { page: { size: pgSize, margin: coverMargin } },
       children: buildCover(),
     },
-    { // 第 2 节：目录（无页码）
-      properties: { type: SectionType.NEXT_PAGE, page: { size: pgSize, margin: pgMargin } },
+    { // 第 2 节：目录
+      properties: { type: SectionType.NEXT_PAGE, page: { size: pgSize, margin: bodyMargin } },
       children: buildToc(),
     },
     { // 第 3 节：正文（阿拉伯页码从 1 起）
       properties: {
         type: SectionType.NEXT_PAGE,
-        page: { size: pgSize, margin: pgMargin, pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } },
+        page: { size: pgSize, margin: bodyMargin, pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } },
       },
       headers: { default: bodyHeader() },
       footers: { default: pageFooter() },
-      children: [
-        ...ch1(), ...ch2(), ...ch3(), ...ch4(), ...ch5(), ...ch6(), ...appendix(),
-      ],
+      children: [...sec1(), ...sec2(), ...sec3(), ...sec4(), ...sec5(), ...sec6(), ...sec7()],
     },
   ],
 });
 
-const SUFFIX = MAC_FONTS ? "_预览版" : `_${safeText(STU.STUDENT_ID, "学号")}`;
+const SUFFIX = MAC ? "_预览版" : `_${STU.student_id}`;
 const OUT = path.join(__dirname, "..", `课程设计报告_航空客运订票系统${SUFFIX}.docx`);
 Packer.toBuffer(doc).then(buf => {
   fs.writeFileSync(OUT, buf);

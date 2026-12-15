@@ -46,10 +46,15 @@ json envelope_err(Status s) {
 
 void reply(httplib::Response& res, Status s, json data) {
     res.status = http_code(s);
-    res.set_content((s == Status::OK ? envelope_ok(std::move(data))
-                                     : envelope_err(s))
-                        .dump(),
-                    "application/json");
+    json body;
+    if (s == Status::OK) {
+        body = envelope_ok(std::move(data));
+    } else {
+        body = envelope_err(s);
+        // 失败响应可携带上下文（如 NO_SEAT 时的剩余可售量与候补人数）
+        if (!data.empty()) body["data"] = std::move(data);
+    }
+    res.set_content(body.dump(), "application/json");
 }
 
 void reply_result(httplib::Response& res, Status s) { reply(res, s, json::object()); }
