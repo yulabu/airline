@@ -9,20 +9,15 @@
 #include "service/airline_service.h"
 #include "store/store.h"
 
-// 打开本机默认浏览器访问演示页面
-static void open_browser(int port) {
-    const std::string url = "http://localhost:" + std::to_string(port);
-#if defined(_WIN32)
-    const std::string cmd = "start \"\" " + url;
-#elif defined(__APPLE__)
-    const std::string cmd = "open " + url;
-#else
-    const std::string cmd = "xdg-open " + url + " >/dev/null 2>&1 &";
+#ifdef _WIN32
+#include <windows.h>
 #endif
-    std::system(cmd.c_str());
-}
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    // Windows 控制台默认 GBK 代码页，程序输出为 UTF-8，需切换为 UTF-8 避免中文乱码
+    SetConsoleOutputCP(CP_UTF8);
+#endif
     int port = 8080;
     std::string web_dir = "web";
     std::string state_path = "state.json";
@@ -69,14 +64,11 @@ int main(int argc, char** argv) {
         "          航空客运订票系统\n"
         "          班级：%s   学号：%s\n"
         "          姓名：%s\n"
-        "================================================\n"
-        "[run ] http://localhost:%d   (web: %s)\n",
-        stu.class_name.c_str(), stu.student_id.c_str(), stu.name.c_str(), port,
-        web_dir.c_str());
+        "================================================\n",
+        stu.class_name.c_str(), stu.student_id.c_str(), stu.name.c_str());
+    std::fflush(stdout);
 
-    // 演示模式：启动后自动打开默认浏览器（--no-open 可关闭）
-    if (auto_open) open_browser(port);
-
+    // 由 api 层完成端口绑定：打印实际访问地址，并在需要时打开浏览器
     return airline::api::serve(svc, web_dir, state_path, port, stu.class_name,
-                               stu.student_id, stu.name);
+                               stu.student_id, stu.name, auto_open);
 }

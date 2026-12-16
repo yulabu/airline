@@ -2,8 +2,18 @@
 // 红线：这里不允许出现任何业务判断（不判断余票、不判断能否订票）。
 #include "api/server.h"
 
+#include <cstdio>
+#include <cstdlib>
+
 #include <httplib.h>
 #include <nlohmann/json.hpp>
+
+#if !defined(_WIN32)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include "base/status.h"
 #include "store/store.h"
@@ -14,6 +24,34 @@ namespace {
 
 using json = nlohmann::json;
 using Http = httplib::Server;
+
+// 探测本机端口是否已被其他程序占用（以普通 bind 试探，成功即空闲）。
+// httplib 在类 Unix 平台会设置 SO_REUSEPORT，直接 bind_to_port 无法区分重复占用。
+bool port_occupied(int port) {
+#if defined(_WIN32)
+    static bool wsa_inited = [] {
+        WSADATA d;
+        return WSAStartup(MAKEWORD(2, 2), &d) == 0;
+    }();
+    (void)wsa_inited;
+    SOCKET fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == INVALID_SOCKET) return false;
+#else
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+#endif
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<unsigned short>(port));
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int r = ::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+#if defined(_WIN32)
+    ::closesocket(fd);
+#else
+    ::close(fd);
+#endif
+    return r != 0;
+}
 
 // ── Status → HTTP 状态码映射（纯转换，不含业务） ──────
 int http_code(Status s) {
@@ -468,7 +506,7 @@ void register_admin(Http& srv, AirlineService& svc, const std::string& state_pat
 
 int serve(AirlineService& svc, const std::string& web_dir,
           const std::string& state_path, int port, const std::string& class_name,
-          const std::string& student_id, const std::string& name) {
+          const std::string& student_id, const std::string& name, bool auto_open) {
     Http srv;
 
     srv.set_mount_point("/", web_dir.c_str());
@@ -494,9 +532,41 @@ int serve(AirlineService& svc, const std::string& web_dir,
     register_passenger(srv, svc, state_path);
     register_admin(srv, svc, state_path);
 
-     // state_path 由 serve 传入，加载与落盘使用同一路径
+    // state_path 由 serve 传入，加载与落盘使用同一路径
 
-    srv.listen("0.0.0.0", port);
+    // 仅监听本机回环地址；若端口被占用则顺延尝试，只打开真正绑定成功的端口
+    int actual_port = -1;
+    for (int p = port; p < port + 10 && p <= 65535; ++p) {
+        if (port_occupied(p)) continue;
+        if (srv.bind_to_port("127.0.0.1", p)) {
+            actual_port = p;
+            break;
+        }
+    }
+    if (actual_port < 0 || actual_port >= 65536) {
+        std::fprintf(stderr, "[err ] 端口 %d~%d 均被占用，未能启动服务\n", port,
+                     port + 9);
+        return 1;
+    }
+    if (actual_port != port) {
+        std::printf("[warn] 端口 %d 被其他程序占用，已改用 %d\n", port, actual_port);
+    }
+    std::printf("[run ] http://127.0.0.1:%d   (web: %s)\n", actual_port, web_dir.c_str());
+    std::fflush(stdout);
+
+    if (auto_open) {
+        const std::string url = "http://127.0.0.1:" + std::to_string(actual_port);
+#if defined(_WIN32)
+        const std::string cmd = "start \"\" " + url;
+#elif defined(__APPLE__)
+        const std::string cmd = "open " + url;
+#else
+        const std::string cmd = "xdg-open " + url + " >/dev/null 2>&1 &";
+#endif
+        std::system(cmd.c_str());
+    }
+
+    srv.listen_after_bind();
     return 0;
 }
 
